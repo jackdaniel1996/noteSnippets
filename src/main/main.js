@@ -1,0 +1,246 @@
+'use strict';
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, nativeTheme, clipboard, session } = require('electron');
+const fs = require('fs');
+const path = require('path');
+const settings = require('./settings');
+const { Store } = require('./store');
+const welcome = require('./welcome');
+
+let win = null;
+let store = null;
+let watcher = null;
+let watchTimer = null;
+let allowClose = false;
+
+// Testmodus: eigener Daten- und Einstellungsordner (siehe test/screenshot.ps1)
+if (process.env.NS_DATA_DIR) {
+  app.setPath('userData', path.join(process.env.NS_DATA_DIR, 'userData'));
+  settings.set({ dataDir: path.join(process.env.NS_DATA_DIR, 'data') });
+}
+
+// Nur eine Instanz der App gleichzeitig
+if (!process.env.NS_DATA_DIR && !app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (win) {
+      if (win.isMinimized()) win.restore();
+      win.focus();
+    }
+  });
+}
+
+function applyTheme(theme) {
+  nativeTheme.themeSource = theme === 'light' ? 'light' : theme === 'system' ? 'system' : 'dark';
+}
+
+async function openStore(dataDir) {
+  store = new Store(dataDir, { trash: (p) => shell.trashItem(p) });
+  const isNew = await store.ensure();
+  if (isNew) await welcome.seed(store);
+  startWatcher();
+}
+
+/** Beobachtet den Datenordner, damit Änderungen von OneDrive (anderer Rechner) sofort erscheinen. */
+function startWatcher() {
+  if (watcher) {
+    watcher.close();
+    watcher = null;
+  }
+  try {
+    watcher = fs.watch(store.dataDir, { recursive: true }, (_event, filename) => {
+      if (filename && /\.~tmp$/.test(filename)) return;
+      clearTimeout(watchTimer);
+      watchTimer = setTimeout(() => {
+        if (win && !win.isDestroyed()) win.webContents.send('data:changed');
+      }, 400);
+    });
+    watcher.on('error', () => {});
+  } catch (err) {
+    console.error('Ordnerüberwachung nicht möglich:', err);
+  }
+}
+
+function createWindow() {
+  const s = settings.get();
+  const bounds = s.windowBounds || { width: 1320, height: 860 };
+  win = new BrowserWindow({
+    ...bounds,
+    minWidth: 760,
+    minHeight: 480,
+    show: false,
+    title: 'noteSnippets',
+    backgroundColor: s.theme === 'light' ? '#f7f7f8' : '#1b1c1f',
+    icon: path.join(__dirname, '..', '..', 'build', 'icon.png'),
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, '..', 'preload.js'),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      spellcheck: true,
+    },
+  });
+  if (s.maximized) win.maximize();
+  win.once('ready-to-show', () => win.show());
+  win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+
+  // Links nie im App-Fenster öffnen, sondern im Standardbrowser
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    openExternalSafe(url);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (e, url) => {
+    e.preventDefault();
+    openExternalSafe(url);
+  });
+
+  // Entwicklerwerkzeuge: Strg+Umschalt+I, Neu laden: Strg+R
+  win.webContents.on('before-input-event', (e, input) => {
+    if (input.type !== 'keyDown') return;
+    if (input.control && input.shift && input.key.toLowerCase() === 'i') {
+      win.webContents.toggleDevTools();
+      e.preventDefault();
+    }
+  });
+
+  // Rechtsklick-Menü im Text (Rechtschreibung, Ausschneiden, Kopieren, Einfügen)
+  win.webContents.on('context-menu', (_e, params) => {
+    const items = [];
+    for (const s of params.dictionarySuggestions || []) {
+      items.push({ label: s, click: () => win.webContents.replaceMisspelling(s) });
+    }
+    if (params.misspelledWord) {
+      if (!items.length) items.push({ label: 'Keine Vorschläge', enabled: false });
+      items.push({
+        label: 'Zum Wörterbuch hinzufügen',
+        click: () => win.webContents.session.addWordToSpellCheckerDictionary(params.misspelledWord),
+      });
+      items.push({ type: 'separator' });
+    }
+    if (params.isEditable) {
+      items.push(
+        { label: 'Ausschneiden', role: 'cut', enabled: params.editFlags.canCut },
+        { label: 'Kopieren', role: 'copy', enabled: params.editFlags.canCopy },
+        { label: 'Einfügen', role: 'paste', enabled: params.editFlags.canPaste },
+        { label: 'Als reinen Text einfügen', role: 'pasteAndMatchStyle', enabled: params.editFlags.canPaste },
+        { type: 'separator' },
+        { label: 'Alles auswählen', role: 'selectAll' }
+      );
+    } else if (params.selectionText) {
+      items.push({ label: 'Kopieren', role: 'copy' });
+    }
+    if (params.linkURL && /^https?:/i.test(params.linkURL)) {
+      items.push({ type: 'separator' }, { label: 'Link im Browser öffnen', click: () => openExternalSafe(params.linkURL) });
+    }
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
+  });
+
+  const rememberBounds = () => {
+    if (!win.isMaximized() && !win.isMinimized()) settings.set({ windowBounds: win.getBounds() });
+  };
+  win.on('resize', rememberBounds);
+  win.on('move', rememberBounds);
+
+  // Vor dem Schließen ungespeicherte Änderungen sichern lassen
+  win.on('close', (e) => {
+    settings.set({ maximized: win.isMaximized() });
+    if (allowClose) return;
+    e.preventDefault();
+    win.webContents.send('app:closing');
+    setTimeout(() => {
+      allowClose = true;
+      if (win && !win.isDestroyed()) win.close();
+    }, 3000);
+  });
+  win.on('closed', () => {
+    win = null;
+  });
+}
+
+function openExternalSafe(url) {
+  if (/^(https?:|mailto:)/i.test(String(url))) shell.openExternal(url);
+}
+
+function registerIpc() {
+  const handle = (channel, fn) =>
+    ipcMain.handle(channel, async (_e, ...args) => {
+      try {
+        return { ok: true, value: await fn(...args) };
+      } catch (err) {
+        return { ok: false, error: err && err.message ? err.message : String(err) };
+      }
+    });
+
+  handle('settings:get', () => ({ ...settings.get(), defaultDataDir: settings.defaultDataDir() }));
+  handle('settings:setTheme', (theme) => {
+    settings.set({ theme });
+    applyTheme(theme);
+    return theme;
+  });
+  handle('settings:chooseDataDir', async () => {
+    const res = await dialog.showOpenDialog(win, {
+      title: 'Datenordner wählen',
+      defaultPath: settings.get().dataDir,
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    if (res.canceled || !res.filePaths[0]) return null;
+    const dataDir = res.filePaths[0];
+    settings.set({ dataDir });
+    await openStore(dataDir);
+    return dataDir;
+  });
+  handle('settings:openDataDir', () => shell.openPath(store.dataDir));
+
+  handle('store:tree', (section) => store.tree(section));
+  handle('store:read', (section, rel) => store.read(section, rel));
+  handle('store:save', (section, rel, doc) => store.save(section, rel, doc));
+  handle('store:create', (section, folderRel, doc) => store.create(section, folderRel, doc));
+  handle('store:createFolder', (section, parentRel, name) => store.createFolder(section, parentRel, name));
+  handle('store:renameFolder', (section, rel, name) => store.renameFolder(section, rel, name));
+  handle('store:move', (section, rel, target) => store.move(section, rel, target));
+  handle('store:remove', (section, rel) => store.remove(section, rel));
+  handle('store:reveal', (section, rel) => {
+    const p = store.abs(section, rel);
+    if (fs.existsSync(p) && fs.statSync(p).isDirectory()) return shell.openPath(p);
+    shell.showItemInFolder(p);
+  });
+
+  handle('clipboard:write', (text) => clipboard.writeText(String(text)));
+  handle('shell:openExternal', (url) => openExternalSafe(url));
+
+  ipcMain.on('app:readyToClose', () => {
+    allowClose = true;
+    if (win && !win.isDestroyed()) win.close();
+  });
+}
+
+app.whenReady().then(async () => {
+  Menu.setApplicationMenu(null);
+  applyTheme(settings.get().theme);
+  try {
+    session.defaultSession.setSpellCheckerLanguages(['de-DE', 'en-US']);
+  } catch {
+    /* Sprache nicht verfügbar */
+  }
+  registerIpc();
+  try {
+    await openStore(settings.get().dataDir);
+  } catch (err) {
+    dialog.showErrorBox(
+      'Datenordner nicht verfügbar',
+      `Der Ordner "${settings.get().dataDir}" konnte nicht geöffnet werden.\n${err.message}\n\nEs wird der Standardordner verwendet.`
+    );
+    settings.set({ dataDir: settings.defaultDataDir() });
+    await openStore(settings.get().dataDir);
+  }
+  createWindow();
+
+  // Testmodus: Screenshot erstellen und beenden (npm run screenshot)
+  if (process.env.NS_SCREENSHOT) require('./screenshot').run(win, process.env.NS_SCREENSHOT);
+});
+
+app.on('window-all-closed', () => {
+  if (watcher) watcher.close();
+  app.quit();
+});

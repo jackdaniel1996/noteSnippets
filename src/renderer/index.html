@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="de" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; object-src 'none'">
+  <title>noteSnippets</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="../../node_modules/@highlightjs/cdn-assets/highlight.min.js"></script>
+  <script src="../../node_modules/@highlightjs/cdn-assets/languages/powershell.min.js"></script>
+  <script src="../../node_modules/@highlightjs/cdn-assets/languages/dos.min.js"></script>
+  <script src="../../node_modules/@highlightjs/cdn-assets/languages/dockerfile.min.js"></script>
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <div id="app">
+    <aside id="sidebar">
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-section="notes" role="tab" title="Notizen (Strg+1)">
+          <span class="ico" data-icon="note"></span> Notizen
+        </button>
+        <button class="tab" data-section="snippets" role="tab" title="Snippets (Strg+2)">
+          <span class="ico" data-icon="code"></span> Snippets
+        </button>
+      </div>
+
+      <div class="search">
+        <span class="ico" data-icon="search"></span>
+        <input id="search" type="search" placeholder="Suchen… (Strg+F)" spellcheck="false">
+      </div>
+
+      <div class="sidebar-actions">
+        <button id="btn-new-item" class="btn primary" title="Neue Notiz (Strg+N)">
+          <span class="ico" data-icon="plus"></span> <span id="btn-new-item-label">Neue Notiz</span>
+        </button>
+        <button id="btn-new-folder" class="btn icon-only" title="Neuer Ordner (Strg+Umschalt+N)">
+          <span class="ico" data-icon="folderPlus"></span>
+        </button>
+      </div>
+
+      <div id="tree" tabindex="0"></div>
+
+      <div class="sidebar-footer">
+        <button id="btn-settings" class="btn ghost" title="Einstellungen">
+          <span class="ico" data-icon="settings"></span> Einstellungen
+        </button>
+        <span id="sync-hint" title=""></span>
+      </div>
+    </aside>
+
+    <div id="resizer" title="Breite ändern"></div>
+
+    <main id="main">
+      <div id="empty-state">
+        <div class="empty-inner">
+          <div class="empty-icon"><span class="ico" data-icon="note"></span></div>
+          <h2>Nichts ausgewählt</h2>
+          <p>Wähle links eine Notiz aus oder lege mit <kbd>Strg</kbd> + <kbd>N</kbd> eine neue an.</p>
+        </div>
+      </div>
+
+      <!-- Notiz -->
+      <section id="note-view" class="view" hidden>
+        <header class="doc-header">
+          <div id="note-breadcrumb" class="breadcrumb"></div>
+          <input id="note-title" class="title-input" placeholder="Titel" spellcheck="true">
+          <div class="doc-meta"><span id="note-meta"></span><span id="note-status" class="status"></span></div>
+        </header>
+        <div id="toolbar" class="toolbar" role="toolbar"></div>
+        <div class="editor-scroll"></div>
+      </section>
+
+      <!-- Snippet -->
+      <section id="snippet-view" class="view" hidden>
+        <header class="doc-header">
+          <div id="snippet-breadcrumb" class="breadcrumb"></div>
+          <input id="snippet-title" class="title-input" placeholder="Titel" spellcheck="true">
+          <div class="doc-meta"><span id="snippet-meta"></span><span id="snippet-status" class="status"></span></div>
+        </header>
+        <div class="snippet-fields">
+          <label class="field">
+            <span>Sprache</span>
+            <select id="snippet-language"></select>
+          </label>
+          <label class="field grow">
+            <span>Tags</span>
+            <input id="snippet-tags" placeholder="z. B. sql, datenbank, report" spellcheck="false">
+          </label>
+          <button id="snippet-copy" class="btn primary" title="Code kopieren (Strg+Umschalt+C)">
+            <span class="ico" data-icon="copy"></span> <span>Kopieren</span>
+          </button>
+        </div>
+        <textarea id="snippet-description" class="description" rows="2" placeholder="Beschreibung (optional)"></textarea>
+        <div id="code-editor" class="code-editor"></div>
+      </section>
+    </main>
+  </div>
+
+  <div id="context-menu" class="menu" hidden></div>
+  <div id="popover" class="popover" hidden></div>
+  <div id="toast" class="toast" hidden></div>
+
+  <!-- Eingabedialog -->
+  <dialog id="prompt-dialog" class="dialog">
+    <form method="dialog">
+      <h3 id="prompt-title"></h3>
+      <p id="prompt-text" class="muted"></p>
+      <input id="prompt-input" spellcheck="false">
+      <div class="dialog-actions">
+        <button value="cancel" class="btn ghost" formnovalidate>Abbrechen</button>
+        <button value="ok" id="prompt-ok" class="btn primary">OK</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Einstellungen -->
+  <dialog id="settings-dialog" class="dialog wide">
+    <form method="dialog">
+      <h3>Einstellungen</h3>
+
+      <div class="setting">
+        <div class="setting-label">Design</div>
+        <div class="segmented" id="theme-switch">
+          <button type="button" data-theme-value="dark">Dunkel</button>
+          <button type="button" data-theme-value="light">Hell</button>
+          <button type="button" data-theme-value="system">System</button>
+        </div>
+      </div>
+
+      <div class="setting">
+        <div class="setting-label">Datenordner</div>
+        <div class="path-box" id="data-dir"></div>
+        <p class="muted small">
+          Alle Notizen und Snippets liegen als einzelne Dateien in diesem Ordner.
+          Liegt er im OneDrive, wird er automatisch zwischen deinen Rechnern synchronisiert.
+          Wähle auf jedem Rechner denselben OneDrive-Ordner.
+        </p>
+        <div class="btn-row">
+          <button type="button" id="btn-choose-dir" class="btn">Ordner wählen…</button>
+          <button type="button" id="btn-open-dir" class="btn ghost">Im Explorer öffnen</button>
+        </div>
+      </div>
+
+      <div class="setting">
+        <div class="setting-label">Tastenkürzel</div>
+        <table class="shortcuts">
+          <tr><td><kbd>Strg</kbd>+<kbd>N</kbd></td><td>Neue Notiz / neues Snippet</td></tr>
+          <tr><td><kbd>Strg</kbd>+<kbd>Umschalt</kbd>+<kbd>N</kbd></td><td>Neuer Ordner</td></tr>
+          <tr><td><kbd>Strg</kbd>+<kbd>F</kbd></td><td>Suchen</td></tr>
+          <tr><td><kbd>Strg</kbd>+<kbd>1</kbd> / <kbd>2</kbd></td><td>Notizen / Snippets</td></tr>
+          <tr><td><kbd>Strg</kbd>+<kbd>S</kbd></td><td>Sofort speichern (sonst automatisch)</td></tr>
+          <tr><td><kbd>Strg</kbd>+<kbd>B</kbd> / <kbd>I</kbd> / <kbd>U</kbd></td><td>Fett / Kursiv / Unterstrichen</td></tr>
+          <tr><td><kbd>Strg</kbd>+<kbd>K</kbd></td><td>Link einfügen</td></tr>
+          <tr><td><kbd>Strg</kbd>+Klick</td><td>Link öffnen</td></tr>
+          <tr><td><kbd>Tab</kbd> / <kbd>Umschalt</kbd>+<kbd>Tab</kbd></td><td>Listenpunkt ein-/ausrücken</td></tr>
+        </table>
+      </div>
+
+      <div class="dialog-actions">
+        <button value="close" class="btn primary">Schließen</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

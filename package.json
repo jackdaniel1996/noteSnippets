@@ -1,0 +1,47 @@
+{
+  "name": "notesnippets",
+  "productName": "noteSnippets",
+  "version": "1.0.0",
+  "description": "Notizen und Code-Snippets für die Arbeit – gespeichert als Dateien im OneDrive-Ordner.",
+  "main": "src/main/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win",
+    "test:store": "node test/store.test.js"
+  },
+  "build": {
+    "appId": "local.notesnippets.app",
+    "productName": "noteSnippets",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "build/icon.png",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "noteSnippets"
+    }
+  },
+  "dependencies": {
+    "@highlightjs/cdn-assets": "^11.12.0"
+  },
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  },
+  "allowScripts": {
+    "electron@45.5.0": true
+  }
+}
