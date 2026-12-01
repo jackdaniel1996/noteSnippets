@@ -9,6 +9,7 @@ Desktop-App (Electron) für Arbeitsnotizen und Code-Snippets, im Darkmode und mi
 - **Snippets** mit Syntax-Highlighting (über 25 Sprachen, auch automatische Erkennung), Tags, Beschreibung und Kopieren-Button
 - **Ordner** (auch verschachtelt), Notizen per Drag & Drop verschieben, Rechtsklick-Menü
 - **Volltextsuche** über Titel und Inhalt
+- **Stundenzettel** (Reiter „Stunden“): Einträge pro Tag erfassen (Stunden als `1:30`, `1,5`, `90m` oder `2h15`), Monatsübersicht mit Summen, Export als **ODS** (gleiches Format wie die bisherigen Tabellen, plus Summenzeile) und **PDF**, Import bisheriger `.ods`-Stundenzettel
 - Automatisches Speichern, Rechtschreibprüfung (Deutsch/Englisch), Dunkel/Hell/System-Design
 
 ## Synchronisation zwischen mehreren Rechnern
@@ -18,7 +19,8 @@ Jede Notiz und jedes Snippet ist eine eigene Datei im **Datenordner**:
 ```
 OneDrive\noteSnippets\
 ├── Notizen\<Ordner>\<Titel>.html   ← lesbares HTML, öffnet auch im Browser
-└── Snippets\<Ordner>\<Titel>.json
+├── Snippets\<Ordner>\<Titel>.json
+└── Stunden\2026-12.json            ← ein Stundenzettel pro Monat
 ```
 
 Standardmäßig liegt der Datenordner in deinem OneDrive (`%OneDrive%\noteSnippets`). Auf jedem Rechner, auf dem noteSnippets installiert ist, wird derselbe Ordner verwendet. OneDrive gleicht die Dateien ab, und die App erkennt Änderungen von anderen Rechnern automatisch.
@@ -43,7 +45,7 @@ Tipp: Wenn du den Installer ins OneDrive legst, hast du ihn auf allen Rechnern g
 npm install
 npm start          # App starten
 npm run dist       # Installer bauen -> dist\
-npm run test:store # Tests für den Dateispeicher
+npm test           # Tests für Dateispeicher und Stundenzettel
 ```
 
 Hinweis: npm blockiert Installationsskripte, bis sie freigegeben sind. `electron` ist in `package.json` unter `allowScripts` freigegeben. Falls `node_modules\electron\dist` trotzdem fehlt: `node node_modules\electron\install.js`.
@@ -59,4 +61,7 @@ Hinweis: npm blockiert Installationsskripte, bis sie freigegeben sind. `electron
 | `src/renderer/app.js` | Oberfläche: Seitenleiste, Baum, Dialoge, Speichern |
 | `src/renderer/note-editor.js` | Rich-Text-Editor |
 | `src/renderer/code-editor.js` | Code-Editor mit Highlighting |
+| `src/renderer/timesheet.js` | Stundenzettel-Ansicht |
+| `src/main/timesheet.js` | Stundenzettel: Speicher, ODS-Import/-Export, PDF-Inhalt |
+| `src/main/zip.js`, `src/main/pdf.js` | ZIP für .ods-Dateien, PDF-Druck |
 | `test/screenshot.ps1` | Startet die App mit Testdaten und erstellt einen Screenshot |

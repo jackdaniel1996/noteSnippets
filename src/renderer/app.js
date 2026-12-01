@@ -1,6 +1,7 @@
 import { icon, hydrateIcons } from './icons.js';
 import { NoteEditor } from './note-editor.js';
 import { CodeEditor, LANGUAGES, languageLabel } from './code-editor.js';
+import { TimesheetView } from './timesheet.js';
 
 const api = window.api;
 const $ = (sel) => document.querySelector(sel);
@@ -49,13 +50,20 @@ const state = {
 // Kleine UI-Bausteine: Toast, Kontextmenü, Popover, Dialoge
 // ---------------------------------------------------------------------------
 let toastTimer;
-function toast(msg, kind = '') {
+/** Kurze Meldung unten; optional mit Button (z. B. "Rückgängig"). */
+function toast(msg, kind = '', action = null, duration = 0) {
   const t = $('#toast');
-  t.textContent = msg;
+  t.innerHTML = `<span>${esc(msg)}</span>${action ? `<button type="button" class="toast-action">${esc(action.label)}</button>` : ''}`;
   t.className = `toast ${kind}`;
   t.hidden = false;
+  if (action) {
+    t.querySelector('.toast-action').onclick = () => {
+      t.hidden = true;
+      action.onClick();
+    };
+  }
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (t.hidden = true), 2600);
+  toastTimer = setTimeout(() => (t.hidden = true), duration || (action ? 6000 : 2600));
 }
 
 function showMenu(x, y, items) {
@@ -167,6 +175,9 @@ const noteEditor = new NoteEditor({
 });
 const codeEditor = new CodeEditor($('#code-editor'), { onChange: () => markDirty() });
 
+const timesheet = new TimesheetView({ api, toast, sidebar: $('#tree') });
+const isTimesheet = () => state.section === 'timesheet';
+
 const langSelect = $('#snippet-language');
 langSelect.innerHTML = LANGUAGES.map(([id, label]) => `<option value="${id}">${esc(label)}</option>`).join('');
 
@@ -253,6 +264,7 @@ function parseTags(str) {
 // Baum (Seitenleiste)
 // ---------------------------------------------------------------------------
 async function refreshTree(section = state.section) {
+  if (section === 'timesheet') return timesheet.renderSidebar();
   try {
     state.trees[section] = await api.tree(section);
   } catch (err) {
@@ -294,6 +306,7 @@ function expandTo(section, folderPath) {
 }
 
 function renderTree() {
+  if (isTimesheet()) return timesheet.renderSidebar();
   const el = $('#tree');
   const section = state.section;
   const nodes = state.trees[section];
@@ -398,6 +411,7 @@ function makeExcerpt(text, terms) {
 
 // Klicks im Baum
 $('#tree').addEventListener('click', async (e) => {
+  if (isTimesheet()) return; // Monatsliste wird in timesheet.js behandelt
   const action = e.target.closest('.row-action');
   const row = e.target.closest('.row');
   if (action && row) {
@@ -429,6 +443,7 @@ $('#tree').addEventListener('click', async (e) => {
 
 $('#tree').addEventListener('contextmenu', (e) => {
   e.preventDefault();
+  if (isTimesheet()) return;
   const row = e.target.closest('.row');
   const section = state.section;
   const noun = section === 'notes' ? 'Notiz' : 'Snippet';
@@ -469,6 +484,7 @@ $('#tree').addEventListener('contextmenu', (e) => {
 });
 
 $('#tree').addEventListener('keydown', (e) => {
+  if (isTimesheet()) return;
   const section = state.section;
   const activeHere = state.active && state.active.section === section ? state.active.path : null;
   const folder = state.selectedFolder[section];
@@ -814,9 +830,20 @@ function updateBreadcrumb() {
 async function switchSection(section) {
   if (section === state.section) return;
   await saveNow();
+  if (state.section === 'timesheet') await timesheet.flush();
   state.section = section;
   store.set('section', section);
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.section === section));
+  $('#sidebar').classList.toggle('ts-mode', section === 'timesheet');
+  if (section === 'timesheet') {
+    state.active = null;
+    $('#note-view').hidden = true;
+    $('#snippet-view').hidden = true;
+    $('#empty-state').hidden = true;
+    await timesheet.show();
+    return;
+  }
+  timesheet.hide();
   $('#btn-new-item-label').textContent = section === 'notes' ? 'Neue Notiz' : 'Neues Snippet';
   $('#btn-new-item').title = (section === 'notes' ? 'Neue Notiz' : 'Neues Snippet') + ' (Strg+N)';
   if (!state.trees[section].length) await refreshTree(section);
@@ -917,7 +944,25 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   const k = e.key.toLowerCase();
-  if (k === 'n' && !e.shiftKey) {
+  if (e.code === 'Digit1' && !e.shiftKey) {
+    e.preventDefault();
+    switchSection('notes');
+  } else if (e.code === 'Digit2' && !e.shiftKey) {
+    e.preventDefault();
+    switchSection('snippets');
+  } else if (e.code === 'Digit3' && !e.shiftKey) {
+    e.preventDefault();
+    switchSection('timesheet');
+  } else if (isTimesheet()) {
+    // Im Stundenzettel: Strg+N springt in die Eingabezeile, Strg+S speichert
+    if (k === 'n' && !e.shiftKey) {
+      e.preventDefault();
+      timesheet.focusForm();
+    } else if (k === 's') {
+      e.preventDefault();
+      timesheet.flush();
+    }
+  } else if (k === 'n' && !e.shiftKey) {
     e.preventDefault();
     createItem();
   } else if (k === 'n' && e.shiftKey) {
@@ -933,12 +978,6 @@ document.addEventListener('keydown', (e) => {
       state.dirty = true;
       saveNow();
     }
-  } else if (e.code === 'Digit1' && !e.shiftKey) {
-    e.preventDefault();
-    switchSection('notes');
-  } else if (e.code === 'Digit2' && !e.shiftKey) {
-    e.preventDefault();
-    switchSection('snippets');
   } else if (k === 'c' && e.shiftKey && state.active && state.active.section === 'snippets') {
     e.preventDefault();
     $('#snippet-copy').click();
@@ -951,6 +990,7 @@ async function onExternalChange() {
   clearTimeout(externalTimer);
   externalTimer = setTimeout(async () => {
     await Promise.all([refreshTree('notes'), refreshTree('snippets')]);
+    if (isTimesheet()) await timesheet.onExternalChange().catch(() => {});
     const a = state.active;
     if (!a || state.dirty || state.saving || Date.now() - state.lastSaveAt < 2000) return;
     const node = findNode(state.trees[a.section], a.path);
@@ -977,7 +1017,7 @@ window.addEventListener('focus', onExternalChange);
 
 api.onClosing(async () => {
   try {
-    await saveNow();
+    await Promise.all([saveNow(), timesheet.flush()]);
   } finally {
     api.readyToClose();
   }
@@ -1029,6 +1069,7 @@ function updateDataDirHint() {
 }
 
 $('#btn-settings').addEventListener('click', () => {
+  timesheet.loadName();
   $('#settings-dialog').showModal();
 });
 document.querySelectorAll('#theme-switch button').forEach((b) =>
@@ -1049,6 +1090,11 @@ $('#btn-choose-dir').addEventListener('click', async () => {
   rememberLastOpen();
   state.selectedFolder = { notes: '', snippets: '' };
   await Promise.all([refreshTree('notes'), refreshTree('snippets')]);
+  if (isTimesheet()) {
+    $('#empty-state').hidden = true;
+    await timesheet.load(timesheet.month);
+  }
+  timesheet.loadName();
   toast('Datenordner gewechselt');
 });
 $('#btn-open-dir').addEventListener('click', () => api.openDataDir());
@@ -1061,11 +1107,11 @@ async function init() {
   state.settings = await api.getSettings();
   applyTheme(state.settings.theme);
   updateDataDirHint();
-  const section = state.section === 'snippets' ? 'snippets' : 'notes';
-  state.section = section === 'notes' ? 'snippets' : 'notes'; // damit switchSection greift
+  const section = ['notes', 'snippets', 'timesheet'].includes(state.section) ? state.section : 'notes';
+  state.section = ''; // damit switchSection greift
   await Promise.all([refreshTree('notes'), refreshTree('snippets')]);
   await switchSection(section);
-  if (!state.active) {
+  if (!state.active && section !== 'timesheet') {
     // Beim allerersten Start die erste Notiz öffnen
     const first = flatten(state.trees[section])[0];
     if (first) await openItem(section, first.path);
@@ -1078,4 +1124,4 @@ init().catch((err) => {
 });
 
 // Für Tests/Debugging
-window.__ns = { state, openItem, createItem, createFolder, switchSection, noteEditor, codeEditor, saveNow };
+window.__ns = { state, openItem, createItem, createFolder, switchSection, noteEditor, codeEditor, saveNow, timesheet };

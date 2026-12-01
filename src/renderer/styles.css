@@ -1131,3 +1131,316 @@ svg.i {
 .shortcuts td:first-child {
   white-space: nowrap;
 }
+
+/* ==========================================================================
+   Stundenzettel
+   ========================================================================== */
+.tabs .tab {
+  gap: 5px;
+  padding: 0 4px;
+  font-size: 13.5px;
+}
+#sidebar.ts-mode .search,
+#sidebar.ts-mode .sidebar-actions {
+  display: none;
+}
+#sidebar.ts-mode #tree {
+  border-top: 1px solid var(--border);
+}
+.ts-year {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-faint);
+  padding: 10px 10px 4px;
+}
+.ts-month .ts-month-hours {
+  font-size: 12.5px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+.ts-now {
+  font-size: 10.5px;
+  color: var(--accent);
+  margin-left: 4px;
+}
+
+.ts-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 40px 4px 32px;
+  flex-wrap: wrap;
+}
+.ts-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.ts-nav h1 {
+  font-size: 24px;
+  font-weight: 650;
+  margin: 0 6px;
+  min-width: 190px;
+  text-align: center;
+}
+.ts-nav .status {
+  margin-left: 10px;
+  font-size: 12px;
+}
+.ts-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.ts-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px 40px 0;
+}
+.ts-card {
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+  border-radius: 10px;
+  padding: 10px 14px;
+}
+.ts-card.main {
+  border-color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+.ts-card-label {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+.ts-card-value {
+  font-size: 22px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.ts-card-value small {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-dim);
+}
+
+.ts-form {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  margin: 14px 40px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-elev);
+}
+.ts-form input {
+  height: 34px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg-input);
+  padding: 0 10px;
+  outline: none;
+  font-size: 14px;
+  color: var(--text);
+}
+.ts-form input:focus {
+  border-color: var(--accent);
+}
+.ts-form #ts-date {
+  width: 150px;
+}
+.ts-form .ts-dur-input {
+  width: 92px;
+  font-variant-numeric: tabular-nums;
+}
+.ts-form #ts-customer {
+  width: 140px;
+}
+.ts-form .btn {
+  height: 34px;
+}
+input.invalid,
+.ts-form input.invalid {
+  border-color: var(--danger) !important;
+  background: rgba(240, 96, 90, 0.08);
+}
+input[type='date']::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: 0.7;
+}
+
+.ts-list {
+  flex: 1;
+  overflow: auto;
+  padding: 14px 40px 40px;
+}
+.ts-empty {
+  text-align: center;
+  color: var(--text-faint);
+  padding: 50px 0;
+}
+.ts-empty svg {
+  margin: 0 auto 6px;
+}
+.ts-empty p {
+  margin: 6px 0;
+  color: var(--text-dim);
+}
+.ts-day {
+  margin-bottom: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.ts-day.today {
+  border-color: var(--accent-strong);
+}
+.ts-day-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  background: var(--bg-elev);
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+.ts-wd {
+  font-weight: 600;
+}
+.ts-date {
+  color: var(--text-dim);
+}
+.ts-badge {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 10px;
+  background: var(--accent-strong);
+  color: #fff;
+}
+.ts-day-total {
+  margin-left: auto;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.ts-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+}
+.ts-row:last-child {
+  border-bottom: 0;
+}
+.ts-row:hover {
+  background: var(--bg-hover);
+}
+.ts-row.flash {
+  animation: ts-flash 1.2s ease-out;
+}
+@keyframes ts-flash {
+  from {
+    background: var(--accent-soft);
+  }
+}
+.ts-in {
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  padding: 5px 7px;
+  outline: none;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--text);
+}
+.ts-in:hover {
+  border-color: var(--border);
+}
+.ts-in:focus {
+  border-color: var(--accent);
+  background: var(--bg-input);
+}
+.ts-dur {
+  width: 62px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.ts-cust {
+  width: 120px;
+  color: var(--text-dim);
+}
+.ts-text {
+  flex: 1;
+  resize: none;
+  overflow: hidden;
+  min-height: 31px;
+}
+.ts-row-actions {
+  display: flex;
+  gap: 2px;
+  padding-top: 3px;
+  opacity: 0;
+  transition: opacity 0.1s;
+}
+.ts-row:hover .ts-row-actions,
+.ts-row:focus-within .ts-row-actions {
+  opacity: 1;
+}
+.ts-act {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 27px;
+  height: 27px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.ts-act:hover {
+  background: var(--bg-elev);
+  color: var(--text);
+}
+.ts-act.danger:hover {
+  color: var(--danger);
+}
+.ts-hidden-date {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  border: 0;
+  padding: 0;
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.toast-action {
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 5px;
+}
+.toast-action:hover {
+  background: var(--bg-hover);
+}
+.dialog .field {
+  margin-top: 2px;
+}
+.ts-cust::placeholder {
+  color: transparent;
+}
+.ts-row:hover .ts-cust::placeholder,
+.ts-cust:focus::placeholder {
+  color: var(--text-faint);
+}

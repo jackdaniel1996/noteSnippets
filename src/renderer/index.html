@@ -22,6 +22,9 @@
         <button class="tab" data-section="snippets" role="tab" title="Snippets (Strg+2)">
           <span class="ico" data-icon="code"></span> Snippets
         </button>
+        <button class="tab" data-section="timesheet" role="tab" title="Stundenzettel (Strg+3)">
+          <span class="ico" data-icon="clock"></span> Stunden
+        </button>
       </div>
 
       <div class="search">
@@ -93,6 +96,56 @@
         <textarea id="snippet-description" class="description" rows="2" placeholder="Beschreibung (optional)"></textarea>
         <div id="code-editor" class="code-editor"></div>
       </section>
+
+      <!-- Stundenzettel -->
+      <section id="timesheet-view" class="view" hidden>
+        <header class="ts-header">
+          <div class="ts-nav">
+            <button type="button" id="ts-prev" class="btn ghost icon-only" title="Vorheriger Monat (Alt+←)"><span class="ico" data-icon="chevronLeft"></span></button>
+            <h1 id="ts-title">Monat</h1>
+            <button type="button" id="ts-next" class="btn ghost icon-only" title="Nächster Monat (Alt+→)"><span class="ico" data-icon="chevron"></span></button>
+            <button type="button" id="ts-today" class="btn ghost">Aktueller Monat</button>
+            <span id="ts-status" class="status"></span>
+          </div>
+          <div class="ts-actions">
+            <button type="button" id="ts-import" class="btn ghost" title="Bisherige Stundenzettel (.ods) übernehmen">
+              <span class="ico" data-icon="upload"></span> Importieren
+            </button>
+            <button type="button" id="ts-export-ods" class="btn" title="Als Tabelle (.ods) exportieren">
+              <span class="ico" data-icon="download"></span> ODS
+            </button>
+            <button type="button" id="ts-export-pdf" class="btn primary" title="Als PDF exportieren">
+              <span class="ico" data-icon="download"></span> PDF
+            </button>
+          </div>
+        </header>
+
+        <div id="ts-summary" class="ts-summary"></div>
+
+        <form id="ts-form" class="ts-form" autocomplete="off">
+          <label class="field">
+            <span>Datum</span>
+            <input id="ts-date" type="date" required>
+          </label>
+          <label class="field">
+            <span>Stunden</span>
+            <input id="ts-duration" class="ts-dur-input" placeholder="z. B. 1:30" required>
+          </label>
+          <label class="field">
+            <span>Kunde</span>
+            <input id="ts-customer" list="ts-customers" placeholder="optional" spellcheck="false">
+          </label>
+          <label class="field grow">
+            <span>Tätigkeit</span>
+            <input id="ts-desc" list="ts-descs" placeholder="Was hast du gemacht?" spellcheck="true">
+          </label>
+          <button type="submit" class="btn primary" title="Eintragen (Enter)"><span class="ico" data-icon="plus"></span> Eintragen</button>
+          <datalist id="ts-customers"></datalist>
+          <datalist id="ts-descs"></datalist>
+        </form>
+
+        <div id="ts-list" class="ts-list"></div>
+      </section>
     </main>
   </div>
 
@@ -143,12 +196,21 @@
       </div>
 
       <div class="setting">
+        <div class="setting-label">Stundenzettel</div>
+        <label class="field">
+          <span>Name im PDF-Export (wird über OneDrive mit synchronisiert)</span>
+          <input id="ts-name" placeholder="z. B. Vorname Nachname" spellcheck="false">
+        </label>
+      </div>
+
+      <div class="setting">
         <div class="setting-label">Tastenkürzel</div>
         <table class="shortcuts">
           <tr><td><kbd>Strg</kbd>+<kbd>N</kbd></td><td>Neue Notiz / neues Snippet</td></tr>
           <tr><td><kbd>Strg</kbd>+<kbd>Umschalt</kbd>+<kbd>N</kbd></td><td>Neuer Ordner</td></tr>
           <tr><td><kbd>Strg</kbd>+<kbd>F</kbd></td><td>Suchen</td></tr>
-          <tr><td><kbd>Strg</kbd>+<kbd>1</kbd> / <kbd>2</kbd></td><td>Notizen / Snippets</td></tr>
+          <tr><td><kbd>Strg</kbd>+<kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd></td><td>Notizen / Snippets / Stunden</td></tr>
+          <tr><td><kbd>Alt</kbd>+<kbd>←</kbd> / <kbd>→</kbd></td><td>Stunden: vorheriger / nächster Monat</td></tr>
           <tr><td><kbd>Strg</kbd>+<kbd>S</kbd></td><td>Sofort speichern (sonst automatisch)</td></tr>
           <tr><td><kbd>Strg</kbd>+<kbd>B</kbd> / <kbd>I</kbd> / <kbd>U</kbd></td><td>Fett / Kursiv / Unterstrichen</td></tr>
           <tr><td><kbd>Strg</kbd>+<kbd>K</kbd></td><td>Link einfügen</td></tr>

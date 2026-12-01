@@ -23,6 +23,19 @@ contextBridge.exposeInMainWorld('api', {
   remove: (section, rel) => call('store:remove', section, rel),
   reveal: (section, rel) => call('store:reveal', section, rel),
 
+  ts: {
+    months: () => call('ts:months'),
+    read: (month) => call('ts:read', month),
+    save: (month, entries) => call('ts:save', month, entries),
+    suggestions: () => call('ts:suggestions'),
+    getSettings: () => call('ts:getSettings'),
+    setSettings: (patch) => call('ts:setSettings', patch),
+    exportOds: (month) => call('ts:exportOds', month),
+    exportPdf: (month) => call('ts:exportPdf', month),
+    openExport: (mode) => call('ts:openExport', mode),
+    import: () => call('ts:import'),
+  },
+
   copy: (text) => call('clipboard:write', text),
   openExternal: (url) => call('shell:openExternal', url),
 

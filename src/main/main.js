@@ -5,9 +5,13 @@ const path = require('path');
 const settings = require('./settings');
 const { Store } = require('./store');
 const welcome = require('./welcome');
+const { Timesheets, monthName } = require('./timesheet');
+const { printPdf } = require('./pdf');
 
 let win = null;
 let store = null;
+let timesheets = null;
+let lastExport = null;
 let watcher = null;
 let watchTimer = null;
 let allowClose = false;
@@ -38,8 +42,26 @@ async function openStore(dataDir) {
   store = new Store(dataDir, { trash: (p) => shell.trashItem(p) });
   const isNew = await store.ensure();
   if (isNew) await welcome.seed(store);
+  timesheets = new Timesheets(dataDir);
+  await timesheets.ensure();
   startWatcher();
 }
+
+/** Speichern-Dialog für Exporte; merkt sich den zuletzt verwendeten Ordner (pro Rechner). */
+async function askExportPath(month, ext, label) {
+  // Gleiches Namensschema wie bisher: Stundenzettel_November_2026.ods
+  const name = `Stundenzettel_${monthName(month).replace(' ', '_')}.${ext}`;
+  const dir = settings.get().lastExportDir || app.getPath('documents');
+  const res = await dialog.showSaveDialog(win, {
+    title: `Stundenzettel ${monthName(month)} als ${label} exportieren`,
+    defaultPath: path.join(dir, name),
+    filters: [{ name: label, extensions: [ext] }],
+  });
+  if (res.canceled || !res.filePath) return null;
+  settings.set({ lastExportDir: path.dirname(res.filePath) });
+  return res.filePath;
+}
+
 
 /** Beobachtet den Datenordner, damit Änderungen von OneDrive (anderer Rechner) sofort erscheinen. */
 function startWatcher() {
@@ -204,6 +226,42 @@ function registerIpc() {
     const p = store.abs(section, rel);
     if (fs.existsSync(p) && fs.statSync(p).isDirectory()) return shell.openPath(p);
     shell.showItemInFolder(p);
+  });
+
+  // Stundenzettel
+  handle('ts:months', () => timesheets.listMonths());
+  handle('ts:read', (month) => timesheets.read(month));
+  handle('ts:save', (month, entries) => timesheets.save(month, entries));
+  handle('ts:suggestions', () => timesheets.suggestions());
+  handle('ts:getSettings', () => timesheets.getSettings());
+  handle('ts:setSettings', (patch) => timesheets.setSettings({ name: String(patch.name || '').slice(0, 120) }));
+  handle('ts:exportOds', async (month) => {
+    const file = await askExportPath(month, 'ods', 'ODS-Tabelle');
+    if (!file) return null;
+    await timesheets.exportOds(month, file);
+    return (lastExport = file);
+  });
+  handle('ts:exportPdf', async (month) => {
+    const file = await askExportPath(month, 'pdf', 'PDF');
+    if (!file) return null;
+    await printPdf(await timesheets.pdfHtml(month), file);
+    return (lastExport = file);
+  });
+  handle('ts:openExport', (mode) => {
+    if (!lastExport || !fs.existsSync(lastExport)) return;
+    if (mode === 'folder') shell.showItemInFolder(lastExport);
+    else shell.openPath(lastExport);
+  });
+  handle('ts:import', async () => {
+    const res = await dialog.showOpenDialog(win, {
+      title: 'Stundenzettel (.ods) importieren',
+      defaultPath: settings.get().lastImportDir || app.getPath('documents'),
+      filters: [{ name: 'ODS-Tabellen', extensions: ['ods'] }],
+      properties: ['openFile', 'multiSelections'],
+    });
+    if (res.canceled || !res.filePaths.length) return null;
+    settings.set({ lastImportDir: path.dirname(res.filePaths[0]) });
+    return timesheets.importOds(res.filePaths);
   });
 
   handle('clipboard:write', (text) => clipboard.writeText(String(text)));
