@@ -4,6 +4,8 @@
 param(
   [Parameter(Mandatory = $true)][string]$Out,
   [string]$Script = '',
+  [string]$Keys = '',
+  [string]$ScriptAfter = '',
   [string]$DataDir = (Join-Path $env:TEMP 'notesnippets-screenshot'),
   [switch]$Keep
 )
@@ -12,6 +14,8 @@ if (-not $Keep -and (Test-Path $DataDir)) { Remove-Item -Recurse -Force $DataDir
 $env:NS_DATA_DIR = $DataDir
 $env:NS_SCREENSHOT = $Out
 $env:NS_SCRIPT = $Script
+$env:NS_KEYS = $Keys
+$env:NS_SCRIPT_AFTER = $ScriptAfter
 $electron = Join-Path $root 'node_modules\electron\dist\electron.exe'
 & $electron $root 2>&1 | ForEach-Object { "$_" }
-Remove-Item Env:NS_DATA_DIR, Env:NS_SCREENSHOT, Env:NS_SCRIPT -ErrorAction SilentlyContinue
+Remove-Item Env:NS_DATA_DIR, Env:NS_SCREENSHOT, Env:NS_SCRIPT, Env:NS_KEYS, Env:NS_SCRIPT_AFTER -ErrorAction SilentlyContinue

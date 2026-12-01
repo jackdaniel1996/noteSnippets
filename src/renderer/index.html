@@ -107,7 +107,8 @@
       <p id="prompt-text" class="muted"></p>
       <input id="prompt-input" spellcheck="false">
       <div class="dialog-actions">
-        <button value="cancel" class="btn ghost" formnovalidate>Abbrechen</button>
+        <!-- type="button", damit Enter im Eingabefeld "OK" auslöst und nicht "Abbrechen" -->
+        <button type="button" id="prompt-cancel" class="btn ghost">Abbrechen</button>
         <button value="ok" id="prompt-ok" class="btn primary">OK</button>
       </div>
     </form>

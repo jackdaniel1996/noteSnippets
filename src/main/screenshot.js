@@ -20,6 +20,20 @@ function run(win, outFile) {
         if (result !== undefined) console.log('[script result]', JSON.stringify(result));
         await new Promise((r) => setTimeout(r, 800));
       }
+      // Echte Tastendrücke senden, z. B. NS_KEYS="Enter" oder "Escape,Enter"
+      if (process.env.NS_KEYS) {
+        for (const key of process.env.NS_KEYS.split(',')) {
+          win.webContents.sendInputEvent({ type: 'keyDown', keyCode: key });
+          win.webContents.sendInputEvent({ type: 'char', keyCode: key === 'Enter' ? '\r' : key });
+          win.webContents.sendInputEvent({ type: 'keyUp', keyCode: key });
+          await new Promise((r) => setTimeout(r, 300));
+        }
+      }
+      if (process.env.NS_SCRIPT_AFTER) {
+        await new Promise((r) => setTimeout(r, 500));
+        const after = await win.webContents.executeJavaScript(process.env.NS_SCRIPT_AFTER);
+        console.log('[after result]', JSON.stringify(after));
+      }
       const img = await win.webContents.capturePage();
       fs.writeFileSync(outFile, img.toPNG());
       console.log('[screenshot]', outFile);

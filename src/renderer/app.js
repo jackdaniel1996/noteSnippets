@@ -151,6 +151,7 @@ function prompt({ title, text = '', value, okLabel = 'OK', danger = false }) {
   });
 }
 const confirmDialog = (o) => prompt({ ...o, value: undefined });
+$('#prompt-cancel').addEventListener('click', () => $('#prompt-dialog').close('cancel'));
 
 // ---------------------------------------------------------------------------
 // Editoren
