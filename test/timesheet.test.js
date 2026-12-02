@@ -4,7 +4,7 @@ const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { Timesheets, parseDurationText, parseOdsRows, buildOds } = require('../src/main/timesheet');
+const { Timesheets, parseDurationText, parseOdsRows, buildOds, rangeLabel } = require('../src/main/timesheet');
 const { readZipEntry } = require('../src/main/zip');
 
 (async () => {
@@ -40,6 +40,25 @@ const { readZipEntry } = require('../src/main/zip');
     assert.deepStrictEqual(rows[0], { date: '2026-12-01', minutes: 360, customer: 'TGM', description: 'Mike2 <Yii> & "DB"' });
     assert.ok(readZipEntry(buf, 'content.xml').toString().includes('of:=SUM([.B2:.B4])'));
     fs.writeFileSync(path.join(os.tmpdir(), 'ns-export-test.ods'), buf);
+
+    // Zeitraum über Monatsgrenze (Mi 25.11. – Di 01.12.)
+    await ts.save('2026-11', [
+      { date: '2026-11-24', minutes: 60, description: 'Davor (Di)' },
+      { date: '2026-11-25', minutes: 120, description: 'Meeting-Mittwoch' },
+      { date: '2026-11-30', minutes: 30, description: 'Montag' },
+    ]);
+    const week = await ts.range('2026-11-25', '2026-12-01');
+    assert.deepStrictEqual(week.entries.map((e) => e.description), ['Meeting-Mittwoch', 'Montag', 'Mike2 <Yii> & "DB"', 'Danach']);
+    // Bearbeiten im Zeitraum: andere Tage der Monate bleiben erhalten
+    const edited = week.entries.filter((e) => e.description !== 'Montag').map((e) => (e.description === 'Danach' ? { ...e, minutes: 45 } : e));
+    await ts.saveRange('2026-11-25', '2026-12-01', edited);
+    const nov = (await ts.read('2026-11')).entries.map((e) => e.description);
+    assert.deepStrictEqual(nov, ['Davor (Di)', 'Meeting-Mittwoch']);
+    const dec = (await ts.read('2026-12')).entries;
+    assert.deepStrictEqual(dec.map((e) => `${e.minutes} ${e.description}`), ['360 Mike2 <Yii> & "DB"', '45 Danach', '120 Zweiter Tag']);
+    assert.strictEqual(rangeLabel('2026-11-25', '2026-12-01'), 'Mi 25.11. – Di 01.12.2026');
+    assert.strictEqual(rangeLabel('2026-12-30', '2027-01-05'), 'Mi 30.12.2026 – Di 05.01.2027');
+    await ts.save('2026-11', []);
 
     // Leerer Monat löscht die Datei
     await ts.save('2026-12', []);

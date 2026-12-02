@@ -1,7 +1,7 @@
 {
   "name": "notesnippets",
   "productName": "noteSnippets",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Notizen und Code-Snippets für die Arbeit – gespeichert als Dateien im OneDrive-Ordner.",
   "main": "src/main/main.js",
   "private": true,

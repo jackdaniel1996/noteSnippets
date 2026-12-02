@@ -5,7 +5,7 @@ const path = require('path');
 const settings = require('./settings');
 const { Store } = require('./store');
 const welcome = require('./welcome');
-const { Timesheets, monthName } = require('./timesheet');
+const { Timesheets, monthName, rangeLabel } = require('./timesheet');
 const { printPdf } = require('./pdf');
 
 let win = null;
@@ -48,12 +48,14 @@ async function openStore(dataDir) {
 }
 
 /** Speichern-Dialog für Exporte; merkt sich den zuletzt verwendeten Ordner (pro Rechner). */
-async function askExportPath(month, ext, label) {
+async function askExportPath(month, ext, label, range = null) {
   // Gleiches Namensschema wie bisher: Stundenzettel_November_2026.ods
-  const name = `Stundenzettel_${monthName(month).replace(' ', '_')}.${ext}`;
+  const name = range
+    ? `Wochenbericht_${range.from}_bis_${range.to}.${ext}`
+    : `Stundenzettel_${monthName(month).replace(' ', '_')}.${ext}`;
   const dir = settings.get().lastExportDir || app.getPath('documents');
   const res = await dialog.showSaveDialog(win, {
-    title: `Stundenzettel ${monthName(month)} als ${label} exportieren`,
+    title: range ? `Wochenbericht ${rangeLabel(range.from, range.to)} als ${label} exportieren` : `Stundenzettel ${monthName(month)} als ${label} exportieren`,
     defaultPath: path.join(dir, name),
     filters: [{ name: label, extensions: [ext] }],
   });
@@ -234,7 +236,20 @@ function registerIpc() {
   handle('ts:save', (month, entries) => timesheets.save(month, entries));
   handle('ts:suggestions', () => timesheets.suggestions());
   handle('ts:getSettings', () => timesheets.getSettings());
-  handle('ts:setSettings', (patch) => timesheets.setSettings({ name: String(patch.name || '').slice(0, 120) }));
+  handle('ts:range', (from, to) => timesheets.range(from, to));
+  handle('ts:saveRange', (from, to, entries) => timesheets.saveRange(from, to, entries));
+  handle('ts:setSettings', (patch) => {
+    const clean = {};
+    if (typeof patch.name === 'string') clean.name = patch.name.slice(0, 120);
+    if (Number.isInteger(patch.weekStart) && patch.weekStart >= 0 && patch.weekStart <= 6) clean.weekStart = patch.weekStart;
+    return timesheets.setSettings(clean);
+  });
+  handle('ts:exportPdfRange', async (from, to) => {
+    const file = await askExportPath(null, 'pdf', 'PDF', { from, to });
+    if (!file) return null;
+    await printPdf(await timesheets.pdfHtmlRange(from, to), file);
+    return (lastExport = file);
+  });
   handle('ts:exportOds', async (month) => {
     const file = await askExportPath(month, 'ods', 'ODS-Tabelle');
     if (!file) return null;

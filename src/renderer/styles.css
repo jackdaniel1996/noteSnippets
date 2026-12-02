@@ -1185,6 +1185,20 @@ svg.i {
   min-width: 190px;
   text-align: center;
 }
+.ts-nav h1.week {
+  font-size: 18px;
+  min-width: 250px;
+}
+.ts-mode {
+  margin-right: 10px;
+}
+.ts-mode button {
+  height: 26px;
+  padding: 0 12px;
+}
+.setting .field + .field {
+  margin-top: 10px;
+}
 .ts-nav .status {
   margin-left: 10px;
   font-size: 12px;

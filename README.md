@@ -10,6 +10,7 @@ Desktop-App (Electron) für Arbeitsnotizen und Code-Snippets, im Darkmode und mi
 - **Ordner** (auch verschachtelt), Notizen per Drag & Drop verschieben, Rechtsklick-Menü
 - **Volltextsuche** über Titel und Inhalt
 - **Stundenzettel** (Reiter „Stunden“): Einträge pro Tag erfassen (Stunden als `1:30`, `1,5`, `90m` oder `2h15`), Monatsübersicht mit Summen, Export als **ODS** (gleiches Format wie die bisherigen Tabellen, plus Summenzeile) und **PDF**, Import bisheriger `.ods`-Stundenzettel
+- **Wochenbericht**: Umschalter „Monat / Woche“ im Reiter „Stunden“. Die Woche läuft standardmäßig von Mittwoch bis Dienstag (einstellbar unter Einstellungen → „Woche beginnt am“); am Meeting-Tag selbst wird die gerade abgeschlossene Woche angezeigt. Export als PDF oder „Als Text kopieren“ für Mail/Meeting
 - Automatisches Speichern, Rechtschreibprüfung (Deutsch/Englisch), Dunkel/Hell/System-Design
 
 ## Synchronisation zwischen mehreren Rechnern
@@ -21,6 +22,7 @@ OneDrive\noteSnippets\
 ├── Notizen\<Ordner>\<Titel>.html   ← lesbares HTML, öffnet auch im Browser
 ├── Snippets\<Ordner>\<Titel>.json
 └── Stunden\2026-12.json            ← ein Stundenzettel pro Monat
+    Stunden\einstellungen.json       ← Name im PDF, Wochenbeginn
 ```
 
 Standardmäßig liegt der Datenordner in deinem OneDrive (`%OneDrive%\noteSnippets`). Auf jedem Rechner, auf dem noteSnippets installiert ist, wird derselbe Ordner verwendet. OneDrive gleicht die Dateien ab, und die App erkennt Änderungen von anderen Rechnern automatisch.

@@ -105,12 +105,39 @@ class Timesheets {
     return { month, entries: clean, updated: stat.mtimeMs };
   }
 
-  async getSettings() {
-    try {
-      return JSON.parse(await fsp.readFile(path.join(this.dir, 'einstellungen.json'), 'utf8'));
-    } catch {
-      return { name: '' };
+  /** Alle Einträge im Zeitraum [from, to] (ISO-Daten, inklusive), auch über Monatsgrenzen. */
+  async range(from, to) {
+    if (!DATE_RE.test(from) || !DATE_RE.test(to) || from > to) throw new Error('Ungültiger Zeitraum');
+    const entries = [];
+    for (const month of monthsBetween(from, to)) {
+      for (const e of (await this.read(month)).entries) if (e.date >= from && e.date <= to) entries.push(e);
     }
+    return { from, to, entries: sortEntries(entries) };
+  }
+
+  /**
+   * Speichert die Einträge eines Zeitraums. Einträge der betroffenen Monate außerhalb
+   * des Zeitraums bleiben unverändert.
+   */
+  async saveRange(from, to, entries) {
+    if (!DATE_RE.test(from) || !DATE_RE.test(to) || from > to) throw new Error('Ungültiger Zeitraum');
+    const inRange = entries.map(normalizeEntry).filter((e) => e.date >= from && e.date <= to);
+    for (const month of monthsBetween(from, to)) {
+      const doc = await this.read(month);
+      const keep = doc.entries.filter((e) => e.date < from || e.date > to);
+      await this.save(month, [...keep, ...inRange.filter((e) => e.date.startsWith(month))]);
+    }
+    return this.range(from, to);
+  }
+
+  async getSettings() {
+    let s = {};
+    try {
+      s = JSON.parse(await fsp.readFile(path.join(this.dir, 'einstellungen.json'), 'utf8'));
+    } catch {
+      /* noch keine Einstellungen */
+    }
+    return { name: '', weekStart: 3, ...s };
   }
 
   async setSettings(patch) {
@@ -196,8 +223,40 @@ class Timesheets {
   async pdfHtml(month) {
     const doc = await this.read(month);
     const settings = await this.getSettings();
-    return buildPdfHtml(month, doc.entries, settings.name || '');
+    return buildPdfHtml({ title: 'Stundenzettel', subtitle: monthName(month), entries: doc.entries, name: settings.name || '' });
   }
+
+  async pdfHtmlRange(from, to) {
+    const { entries } = await this.range(from, to);
+    const settings = await this.getSettings();
+    return buildPdfHtml({ title: 'Wochenbericht', subtitle: rangeLabel(from, to), entries, name: settings.name || '' });
+  }
+}
+
+function monthsBetween(from, to) {
+  const out = [];
+  let y = Number(from.slice(0, 4));
+  let m = Number(from.slice(5, 7));
+  const endKey = to.slice(0, 7);
+  for (;;) {
+    const key = `${y}-${String(m).padStart(2, '0')}`;
+    out.push(key);
+    if (key >= endKey || out.length > 24) break;
+    m++;
+    if (m > 12) {
+      m = 1;
+      y++;
+    }
+  }
+  return out;
+}
+
+/** "Mi 25.11. – Di 01.12.2026" */
+function rangeLabel(from, to) {
+  const wd = (iso) => WEEKDAYS[new Date(iso + 'T12:00:00').getDay()];
+  const short = (iso) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.`;
+  const sameYear = from.slice(0, 4) === to.slice(0, 4);
+  return `${wd(from)} ${short(from)}${sameYear ? '' : from.slice(0, 4)} – ${wd(to)} ${short(to)}${to.slice(0, 4)}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -430,7 +489,7 @@ ${rows.join('\n')}
 // ---------------------------------------------------------------------------
 // PDF (HTML, das im Hauptprozess per printToPDF gedruckt wird)
 // ---------------------------------------------------------------------------
-function buildPdfHtml(month, entries, name) {
+function buildPdfHtml({ title, subtitle, entries, name }) {
   const total = entries.reduce((s, e) => s + e.minutes, 0);
   const days = new Set(entries.map((e) => e.date)).size;
   let prevDate = null;
@@ -447,7 +506,7 @@ function buildPdfHtml(month, entries, name) {
       </tr>`;
     })
     .join('');
-  return `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>Stundenzettel ${xmlEsc(monthName(month))}</title>
+  return `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>${xmlEsc(title)} ${xmlEsc(subtitle)}</title>
 <style>
   @page { size: A4 portrait; }
   * { box-sizing: border-box; }
@@ -470,7 +529,7 @@ function buildPdfHtml(month, entries, name) {
   .summary { margin-top: 10pt; color: #555; }
 </style></head><body>
 <header>
-  <div><h1>Stundenzettel</h1><div class="sub">${xmlEsc(monthName(month))}</div></div>
+  <div><h1>${xmlEsc(title)}</h1><div class="sub">${xmlEsc(subtitle)}</div></div>
   <div class="who">${xmlEsc(name)}</div>
 </header>
 <table>
@@ -482,4 +541,4 @@ function buildPdfHtml(month, entries, name) {
 </body></html>`;
 }
 
-module.exports = { Timesheets, monthName, parseDurationText, parseOdsRows, buildOds, fmtMinutes, MONTHS };
+module.exports = { Timesheets, monthName, rangeLabel, parseDurationText, parseOdsRows, buildOds, fmtMinutes, MONTHS };
