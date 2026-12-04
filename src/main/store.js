@@ -5,6 +5,8 @@
  * Aufbau des Datenordners (z. B. im OneDrive):
  *   <dataDir>/Notizen/<Ordner>/<Titel>.html   – eine Notiz pro Datei (lesbares HTML)
  *   <dataDir>/Snippets/<Ordner>/<Titel>.json  – ein Snippet pro Datei
+ *   <dataDir>/Notizen/<Ordner>/geschuetzt-<id>.nsenc – geschützte Notiz (verschlüsselt,
+ *     auch der Titel; siehe vault.js). Der Dateiname verrät nichts über den Inhalt.
  *
  * Einträge werden über ihren relativen Pfad (mit "/") innerhalb des Bereichs adressiert.
  * Jede Notiz liegt in einer eigenen Datei, damit OneDrive Änderungen an
@@ -13,11 +15,17 @@
 const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
+const crypto = require('crypto');
 
 const SECTIONS = {
   notes: { dir: 'Notizen', ext: '.html' },
   snippets: { dir: 'Snippets', ext: '.json' },
 };
+
+/** Endung geschützter (verschlüsselter) Notizen. */
+const ENC_EXT = '.nsenc';
+const LOCKED_TITLE = 'Geschützte Notiz';
+const isEnc = (p) => p.toLowerCase().endsWith(ENC_EXT);
 
 const RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
 
@@ -128,6 +136,30 @@ class Store {
   constructor(dataDir, opts = {}) {
     this.dataDir = dataDir;
     this.trash = opts.trash || ((p) => fsp.rm(p, { recursive: true, force: true }));
+    this.vault = opts.vault || null;
+  }
+
+  /** Inhalt einer geschützten Notiz – oder nur Platzhalter, solange der Tresor gesperrt ist. */
+  readProtected(raw) {
+    if (!this.vault || !this.vault.unlocked) return { title: LOCKED_TITLE, content: '', created: null, locked: true };
+    try {
+      const d = this.vault.decrypt(raw);
+      return { title: d.title || 'Unbenannt', content: d.content || '', created: d.created || null, locked: false };
+    } catch {
+      return { title: `${LOCKED_TITLE} (nicht lesbar)`, content: '', created: null, locked: true, unreadable: true };
+    }
+  }
+
+  encryptNote(doc) {
+    if (!this.vault) throw new Error('Kein Tresor verfügbar');
+    return this.vault.encrypt({ title: doc.title || 'Unbenannt', content: doc.content || '', created: doc.created || new Date().toISOString() });
+  }
+
+  async newProtectedFile(dirAbs) {
+    for (;;) {
+      const candidate = path.join(dirAbs, `geschuetzt-${crypto.randomBytes(5).toString('hex')}${ENC_EXT}`);
+      if (!fs.existsSync(candidate)) return candidate;
+    }
   }
 
   sectionRoot(section) {
@@ -178,6 +210,22 @@ class Store {
             path: this.rel(section, full),
             children: await walk(full),
           });
+        } else if (e.isFile() && section === 'notes' && isEnc(e.name)) {
+          try {
+            const [raw, stat] = await Promise.all([fsp.readFile(full, 'utf8'), fsp.stat(full)]);
+            const n = this.readProtected(raw);
+            items.push({
+              type: 'item',
+              path: this.rel(section, full),
+              updated: stat.mtimeMs,
+              title: n.title,
+              protected: true,
+              locked: n.locked,
+              text: n.locked ? '' : htmlToText(n.content).slice(0, 20000),
+            });
+          } catch {
+            /* evtl. gerade gesperrt */
+          }
         } else if (e.isFile() && e.name.toLowerCase().endsWith(ext)) {
           try {
             const [raw, stat] = await Promise.all([fsp.readFile(full, 'utf8'), fsp.stat(full)]);
@@ -211,6 +259,10 @@ class Store {
   async read(section, rel) {
     const full = this.abs(section, rel);
     const [raw, stat] = await Promise.all([fsp.readFile(full, 'utf8'), fsp.stat(full)]);
+    if (section === 'notes' && isEnc(full)) {
+      const n = this.readProtected(raw);
+      return { ...n, protected: true, path: rel, updated: stat.mtimeMs };
+    }
     const base = path.basename(full, SECTIONS[section].ext);
     const doc = section === 'notes' ? parseNote(raw, base) : parseSnippet(raw, base);
     return { ...doc, path: rel, updated: stat.mtimeMs };
@@ -245,12 +297,14 @@ class Store {
     await fsp.rename(tmp, full);
   }
 
-  async create(section, folderRel, doc) {
+  async create(section, folderRel, doc, opts = {}) {
     const dir = this.abs(section, folderRel);
     await fsp.mkdir(dir, { recursive: true });
-    const full = await this.uniqueFile(section, dir, doc.title);
     const created = new Date().toISOString();
-    await this.writeAtomic(full, this.serialize(section, { ...doc, created }));
+    const protect = section === 'notes' && opts.protected;
+    if (protect && this.vault) this.vault.requireKey();
+    const full = protect ? await this.newProtectedFile(dir) : await this.uniqueFile(section, dir, doc.title);
+    await this.writeAtomic(full, protect ? this.encryptNote({ ...doc, created }) : this.serialize(section, { ...doc, created }));
     const stat = await fsp.stat(full);
     return { path: this.rel(section, full), updated: stat.mtimeMs, created };
   }
@@ -258,6 +312,12 @@ class Store {
   /** Speichert und benennt die Datei um, falls sich der Titel geändert hat. */
   async save(section, rel, doc) {
     let full = this.abs(section, rel);
+    if (section === 'notes' && isEnc(full)) {
+      // Geschützt: Dateiname bleibt neutral, Titel steckt verschlüsselt im Inhalt
+      await this.writeAtomic(full, this.encryptNote(doc));
+      const stat = await fsp.stat(full);
+      return { path: rel, updated: stat.mtimeMs };
+    }
     const ext = SECTIONS[section].ext;
     const currentBase = path.basename(full, ext);
     const wanted = sanitizeName(doc.title);
@@ -302,12 +362,42 @@ class Store {
     let dest;
     if (stat.isDirectory()) {
       dest = await this.uniqueDir(destDir, path.basename(src));
+    } else if (isEnc(src)) {
+      dest = path.join(destDir, path.basename(src));
+      if (fs.existsSync(dest)) dest = await this.newProtectedFile(destDir);
     } else {
       const ext = SECTIONS[section].ext;
       dest = await this.uniqueFile(section, destDir, path.basename(src, ext));
     }
     await fsp.rename(src, dest);
     return { path: this.rel(section, dest) };
+  }
+
+  /**
+   * Schützt eine Notiz: verschlüsselt sie in eine neue Datei und löscht das
+   * unverschlüsselte Original endgültig (nicht in den Papierkorb).
+   */
+  async protect(rel) {
+    const full = this.abs('notes', rel);
+    if (isEnc(full)) return { path: rel };
+    if (this.vault) this.vault.requireKey();
+    const raw = await fsp.readFile(full, 'utf8');
+    const doc = parseNote(raw, path.basename(full, SECTIONS.notes.ext));
+    const target = await this.newProtectedFile(path.dirname(full));
+    await this.writeAtomic(target, this.encryptNote(doc));
+    await fsp.rm(full, { force: true });
+    return { path: this.rel('notes', target) };
+  }
+
+  /** Hebt den Schutz auf: speichert die Notiz wieder als lesbare HTML-Datei. */
+  async unprotect(rel) {
+    const full = this.abs('notes', rel);
+    if (!isEnc(full)) return { path: rel };
+    const doc = this.vault.decrypt(await fsp.readFile(full, 'utf8'));
+    const target = await this.uniqueFile('notes', path.dirname(full), doc.title);
+    await this.writeAtomic(target, serializeNote(doc));
+    await fsp.rm(full, { force: true });
+    return { path: this.rel('notes', target) };
   }
 
   async remove(section, rel) {
@@ -317,4 +407,4 @@ class Store {
   }
 }
 
-module.exports = { Store, SECTIONS, sanitizeName, parseNote, serializeNote, htmlToText };
+module.exports = { Store, SECTIONS, ENC_EXT, sanitizeName, parseNote, serializeNote, htmlToText };

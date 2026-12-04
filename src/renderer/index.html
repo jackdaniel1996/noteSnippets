@@ -47,6 +47,9 @@
         <button id="btn-settings" class="btn ghost" title="Einstellungen">
           <span class="ico" data-icon="settings"></span> Einstellungen
         </button>
+        <button id="btn-lock" class="btn ghost" title="Geschützte Notizen jetzt sperren" hidden>
+          <span class="ico" data-icon="lock"></span> Sperren
+        </button>
         <span id="sync-hint" title=""></span>
       </div>
     </aside>
@@ -62,12 +65,29 @@
         </div>
       </div>
 
+      <!-- Gesperrte (geschützte) Notiz -->
+      <section id="locked-view" class="view" hidden>
+        <div class="empty-inner">
+          <div class="empty-icon"><span class="ico" data-icon="lock"></span></div>
+          <h2>Geschützte Notiz</h2>
+          <p id="locked-text">Gib dein Passwort ein, um geschützte Notizen zu öffnen.</p>
+          <form id="unlock-form" class="unlock-form" autocomplete="off">
+            <input id="unlock-password" type="password" placeholder="Passwort" spellcheck="false">
+            <button type="submit" class="btn primary">Entsperren</button>
+          </form>
+          <p id="unlock-error" class="error-text" hidden></p>
+        </div>
+      </section>
+
       <!-- Notiz -->
       <section id="note-view" class="view" hidden>
         <header class="doc-header">
           <div id="note-breadcrumb" class="breadcrumb"></div>
           <input id="note-title" class="title-input" placeholder="Titel" spellcheck="true">
-          <div class="doc-meta"><span id="note-meta"></span><span id="note-status" class="status"></span></div>
+          <div class="doc-meta">
+            <button type="button" id="note-protect" class="protect-btn" title="Notiz mit Passwort schützen"></button>
+            <span id="note-meta"></span><span id="note-status" class="status"></span>
+          </div>
         </header>
         <div id="toolbar" class="toolbar" role="toolbar"></div>
         <div class="editor-scroll"></div>
@@ -174,6 +194,22 @@
     </form>
   </dialog>
 
+  <!-- Passwort für geschützte Notizen -->
+  <dialog id="vault-dialog" class="dialog">
+    <form id="vault-form" autocomplete="off">
+      <h3 id="vault-title"></h3>
+      <p id="vault-text" class="muted"></p>
+      <label class="field" id="vault-old-field"><span>Bisheriges Passwort</span><input id="vault-old" type="password" spellcheck="false"></label>
+      <label class="field"><span id="vault-pw-label">Passwort</span><input id="vault-pw" type="password" spellcheck="false"></label>
+      <label class="field" id="vault-pw2-field"><span>Passwort wiederholen</span><input id="vault-pw2" type="password" spellcheck="false"></label>
+      <p id="vault-error" class="error-text" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" id="vault-cancel" class="btn ghost">Abbrechen</button>
+        <button type="submit" id="vault-ok" class="btn primary">OK</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Einstellungen -->
   <dialog id="settings-dialog" class="dialog wide">
     <form method="dialog">
@@ -220,6 +256,26 @@
             <option value="0">Sonntag</option>
           </select>
         </label>
+      </div>
+
+      <div class="setting">
+        <div class="setting-label">Geschützte Notizen</div>
+        <p id="vault-status" class="muted"></p>
+        <div class="setting-row">
+          <button type="button" id="btn-vault-setup" class="btn">Passwort festlegen…</button>
+          <button type="button" id="btn-vault-change" class="btn">Passwort ändern…</button>
+          <label class="field inline">
+            <span>Automatisch sperren nach</span>
+            <select id="vault-autolock">
+              <option value="5">5 Minuten</option>
+              <option value="10">10 Minuten</option>
+              <option value="15">15 Minuten</option>
+              <option value="30">30 Minuten</option>
+              <option value="60">1 Stunde</option>
+              <option value="0">nie (nur beim Sperren des Rechners)</option>
+            </select>
+          </label>
+        </div>
       </div>
 
       <div class="setting">

@@ -1458,3 +1458,106 @@ input[type='date']::-webkit-calendar-picker-indicator {
 .ts-cust:focus::placeholder {
   color: var(--text-faint);
 }
+
+/* ==========================================================================
+   Geschützte Notizen
+   ========================================================================== */
+#locked-view {
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: var(--text-dim);
+}
+#locked-view h2 {
+  color: var(--text);
+  font-weight: 600;
+  font-size: 18px;
+  margin: 16px 0 6px;
+}
+#locked-view p {
+  max-width: 420px;
+  margin: 0 auto;
+}
+.unlock-form {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  margin-top: 18px;
+}
+.unlock-form input {
+  width: 240px;
+  height: 34px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg-input);
+  padding: 0 10px;
+  outline: none;
+  font-size: 14px;
+  color: var(--text);
+}
+.unlock-form input:focus {
+  border-color: var(--accent);
+}
+.unlock-form .btn {
+  height: 34px;
+}
+.error-text {
+  color: var(--danger);
+  font-size: 13px;
+  margin-top: 10px !important;
+}
+.shake {
+  animation: shake 0.3s;
+}
+@keyframes shake {
+  25% { transform: translateX(-6px); }
+  50% { transform: translateX(6px); }
+  75% { transform: translateX(-3px); }
+}
+.protect-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text-faint);
+  font-size: 12px;
+  padding: 0 6px 0 0;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.protect-btn:hover {
+  color: var(--text);
+}
+.protect-btn.on {
+  color: var(--ok);
+}
+.protect-btn.on:hover {
+  color: var(--text);
+}
+.row.item.protected .row-icon {
+  color: var(--ok);
+}
+.row.item.locked .label {
+  color: var(--text-faint);
+  font-style: italic;
+}
+#vault-dialog .field {
+  margin-top: 10px;
+}
+#vault-dialog .field input {
+  width: 100%;
+}
+#vault-text {
+  max-width: 420px;
+  line-height: 1.45;
+}
+.setting-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+.setting-row .field.inline {
+  margin-left: auto;
+}

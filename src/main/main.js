@@ -1,15 +1,17 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, nativeTheme, clipboard, session } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, nativeTheme, clipboard, session, powerMonitor } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const settings = require('./settings');
 const { Store } = require('./store');
+const { Vault } = require('./vault');
 const welcome = require('./welcome');
 const { Timesheets, monthName, rangeLabel } = require('./timesheet');
 const { printPdf } = require('./pdf');
 
 let win = null;
 let store = null;
+let vault = null;
 let timesheets = null;
 let lastExport = null;
 let watcher = null;
@@ -39,7 +41,9 @@ function applyTheme(theme) {
 }
 
 async function openStore(dataDir) {
-  store = new Store(dataDir, { trash: (p) => shell.trashItem(p) });
+  if (vault) vault.lock();
+  vault = new Vault(dataDir);
+  store = new Store(dataDir, { trash: (p) => shell.trashItem(p), vault });
   const isNew = await store.ensure();
   if (isNew) await welcome.seed(store);
   timesheets = new Timesheets(dataDir);
@@ -219,7 +223,16 @@ function registerIpc() {
   handle('store:tree', (section) => store.tree(section));
   handle('store:read', (section, rel) => store.read(section, rel));
   handle('store:save', (section, rel, doc) => store.save(section, rel, doc));
-  handle('store:create', (section, folderRel, doc) => store.create(section, folderRel, doc));
+  handle('store:create', (section, folderRel, doc, opts) => store.create(section, folderRel, doc, opts || {}));
+  handle('store:protect', (rel) => store.protect(rel));
+  handle('store:unprotect', (rel) => store.unprotect(rel));
+
+  // Tresor für geschützte Notizen (Schlüssel bleibt im Hauptprozess)
+  handle('vault:status', () => vault.status());
+  handle('vault:setup', (password) => vault.setup(password).then(() => vault.status()));
+  handle('vault:unlock', (password) => vault.unlock(password));
+  handle('vault:lock', () => vault.lock());
+  handle('vault:changePassword', (oldPw, newPw) => vault.changePassword(oldPw, newPw));
   handle('store:createFolder', (section, parentRel, name) => store.createFolder(section, parentRel, name));
   handle('store:renameFolder', (section, rel, name) => store.renameFolder(section, rel, name));
   handle('store:move', (section, rel, target) => store.move(section, rel, target));
@@ -308,6 +321,18 @@ app.whenReady().then(async () => {
     await openStore(settings.get().dataDir);
   }
   createWindow();
+
+  // Beim Sperren des Rechners oder Ruhezustand den Tresor sperren
+  const autoLock = () => {
+    if (!vault || !vault.unlocked) return;
+    if (win && !win.isDestroyed()) {
+      win.webContents.send('vault:autoLock');
+      // Falls das Fenster nicht reagiert: spätestens nach 3 s hart sperren
+      setTimeout(() => vault.lock(), 3000);
+    } else vault.lock();
+  };
+  powerMonitor.on('lock-screen', autoLock);
+  powerMonitor.on('suspend', autoLock);
 
   // Testmodus: Screenshot erstellen und beenden (npm run screenshot)
   if (process.env.NS_SCREENSHOT) require('./screenshot').run(win, process.env.NS_SCREENSHOT);

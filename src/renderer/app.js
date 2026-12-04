@@ -194,7 +194,7 @@ function setStatus(text, kind = '') {
 }
 
 function markDirty() {
-  if (!state.active) return;
+  if (!state.active || state.active.locked) return;
   state.dirty = true;
   setStatus('Ungespeichert', 'pending');
   clearTimeout(saveTimer);
@@ -224,7 +224,7 @@ function collectDoc() {
 
 async function doSave() {
   const a = state.active;
-  if (!a || !state.dirty) return;
+  if (!a || a.locked || !state.dirty) return;
   const doc = collectDoc();
   state.dirty = false;
   state.saving++;
@@ -345,9 +345,12 @@ function renderTree() {
 
 function itemRow(n, pad, active, extra = '') {
   const isSnippet = state.section === 'snippets';
+  const cls = `${active ? 'active' : ''} ${n.protected ? 'protected' : ''} ${n.locked ? 'locked' : ''}`;
   return `
-    <div class="row item ${active ? 'active' : ''}" data-type="item" data-path="${esc(n.path)}" draggable="true" style="padding-left:${pad}px">
-      <span class="row-icon">${icon(isSnippet ? 'code' : 'note')}</span>
+    <div class="row item ${cls}" data-type="item" data-path="${esc(n.path)}" draggable="true" style="padding-left:${pad}px"${
+      n.protected ? ' title="Geschützte Notiz (verschlüsselt)"' : ''
+    }>
+      <span class="row-icon">${icon(isSnippet ? 'code' : n.protected ? 'lock' : 'note')}</span>
       <span class="label-wrap">
         <span class="label">${esc(n.title)}</span>
         ${extra}
@@ -450,6 +453,7 @@ $('#tree').addEventListener('contextmenu', (e) => {
   if (!row) {
     showMenu(e.clientX, e.clientY, [
       { label: `Neue${section === 'notes' ? '' : 's'} ${noun}`, icon: 'plus', action: () => createItem('') },
+      ...(section === 'notes' ? [{ label: 'Neue geschützte Notiz', icon: 'lock', action: () => createItem('', { protected: true }) }] : []),
       { label: 'Neuer Ordner', icon: 'folderPlus', action: () => createFolder('') },
       { separator: true },
       { label: 'Im Explorer öffnen', icon: 'external', action: () => api.reveal(section, '') },
@@ -460,6 +464,7 @@ $('#tree').addEventListener('contextmenu', (e) => {
   if (row.dataset.type === 'folder') {
     showMenu(e.clientX, e.clientY, [
       { label: `Neue${section === 'notes' ? '' : 's'} ${noun} hier`, icon: 'plus', action: () => createItem(path) },
+      ...(section === 'notes' ? [{ label: 'Neue geschützte Notiz hier', icon: 'lock', action: () => createItem(path, { protected: true }) }] : []),
       { label: 'Neuer Unterordner', icon: 'folderPlus', action: () => createFolder(path) },
       { separator: true },
       { label: 'Umbenennen', icon: 'edit', hint: 'F2', action: () => renameFolder(path) },
@@ -474,6 +479,11 @@ $('#tree').addEventListener('contextmenu', (e) => {
       { label: 'Duplizieren', icon: 'copyDoc', action: () => duplicateItem(path) },
     ];
     if (section === 'snippets') items.push({ label: 'Code kopieren', icon: 'copy', action: () => copySnippet(path) });
+    if (section === 'notes') {
+      const node = findNode(state.trees.notes, path);
+      if (node && node.protected) items.push({ label: 'Schutz aufheben…', icon: 'unlock', action: () => unprotectItem(path) });
+      else items.push({ label: 'Mit Passwort schützen…', icon: 'lock', action: () => protectItem(path) });
+    }
     items.push(
       { label: 'Im Explorer zeigen', icon: 'external', action: () => api.reveal(section, path) },
       { separator: true },
@@ -558,12 +568,13 @@ function defaultDoc(section, title) {
     : { title, language: 'auto', tags: [], description: '', code: '' };
 }
 
-async function createItem(folder = state.selectedFolder[state.section] || '') {
+async function createItem(folder = state.selectedFolder[state.section] || '', opts = {}) {
   const section = state.section;
   await saveNow();
+  if (opts.protected && !(await ensureUnlocked())) return;
   try {
-    const title = section === 'notes' ? 'Neue Notiz' : 'Neues Snippet';
-    const res = await api.create(section, folder, defaultDoc(section, title));
+    const title = section === 'notes' ? (opts.protected ? 'Neue geschützte Notiz' : 'Neue Notiz') : 'Neues Snippet';
+    const res = await api.create(section, folder, defaultDoc(section, title), opts.protected ? { protected: true } : undefined);
     if (state.search) clearSearch();
     if (folder) expandTo(section, folder);
     await refreshTree(section);
@@ -611,7 +622,11 @@ async function renameFolder(path) {
 
 async function renameItem(path) {
   const section = state.section;
-  const node = findNode(state.trees[section], path);
+  let node = findNode(state.trees[section], path);
+  if (node && node.locked) {
+    if (!(await ensureUnlocked())) return;
+    node = findNode(state.trees[section], path);
+  }
   const name = await prompt({ title: 'Umbenennen', value: node ? node.title : '', okLabel: 'Umbenennen' });
   if (!name || !name.trim()) return;
   if (state.active && state.active.section === section && state.active.path === path) {
@@ -634,8 +649,12 @@ async function duplicateItem(path) {
   const section = state.section;
   await saveNow();
   try {
-    const doc = await api.read(section, path);
-    const res = await api.create(section, dirname(path), { ...doc, title: doc.title + ' (Kopie)' });
+    let doc = await api.read(section, path);
+    if (doc.locked) {
+      if (!(await ensureUnlocked())) return;
+      doc = await api.read(section, path);
+    }
+    const res = await api.create(section, dirname(path), { ...doc, title: doc.title + ' (Kopie)' }, doc.protected ? { protected: true } : undefined);
     await refreshTree();
     await openItem(section, res.path);
   } catch (err) {
@@ -737,13 +756,19 @@ async function openItem(section, path, { keepScroll = false } = {}) {
     await refreshTree(section);
     return;
   }
-  state.active = { section, path, updated: doc.updated, created: doc.created };
+  state.active = { section, path, updated: doc.updated, created: doc.created, protected: !!doc.protected, locked: !!doc.locked };
   state.dirty = false;
   state.selectedFolder[section] = dirname(path);
   if (dirname(path)) expandTo(section, dirname(path));
   rememberLastOpen();
 
   $('#empty-state').hidden = true;
+  if (doc.locked) {
+    showLockedView(doc);
+    renderTree();
+    return;
+  }
+  $('#locked-view').hidden = true;
   $('#note-view').hidden = section !== 'notes';
   $('#snippet-view').hidden = section !== 'snippets';
 
@@ -751,6 +776,7 @@ async function openItem(section, path, { keepScroll = false } = {}) {
     const scroll = noteEditor.host.scrollTop;
     $('#note-title').value = doc.title;
     noteEditor.setContent(doc.content);
+    updateProtectButton();
     noteEditor.host.scrollTop = keepScroll ? scroll : 0;
   } else {
     $('#snippet-title').value = doc.title;
@@ -772,6 +798,7 @@ async function openItem(section, path, { keepScroll = false } = {}) {
 function closeEditor() {
   state.active = null;
   state.dirty = false;
+  $('#locked-view').hidden = true;
   $('#note-view').hidden = true;
   $('#snippet-view').hidden = true;
   showEmptyState();
@@ -837,6 +864,7 @@ async function switchSection(section) {
   $('#sidebar').classList.toggle('ts-mode', section === 'timesheet');
   if (section === 'timesheet') {
     state.active = null;
+    $('#locked-view').hidden = true;
     $('#note-view').hidden = true;
     $('#snippet-view').hidden = true;
     $('#empty-state').hidden = true;
@@ -852,6 +880,7 @@ async function switchSection(section) {
   if (last && findNode(state.trees[section], last)) await openItem(section, last);
   else {
     state.active = null;
+    $('#locked-view').hidden = true;
     $('#note-view').hidden = true;
     $('#snippet-view').hidden = true;
     showEmptyState();
@@ -989,10 +1018,10 @@ let externalTimer;
 async function onExternalChange() {
   clearTimeout(externalTimer);
   externalTimer = setTimeout(async () => {
-    await Promise.all([refreshTree('notes'), refreshTree('snippets')]);
+    await Promise.all([refreshTree('notes'), refreshTree('snippets'), refreshVaultStatus()]);
     if (isTimesheet()) await timesheet.onExternalChange().catch(() => {});
     const a = state.active;
-    if (!a || state.dirty || state.saving || Date.now() - state.lastSaveAt < 2000) return;
+    if (!a || a.locked || state.dirty || state.saving || Date.now() - state.lastSaveAt < 2000) return;
     const node = findNode(state.trees[a.section], a.path);
     if (!node) {
       // Datei existiert nicht mehr (z. B. auf anderem Rechner gelöscht/umbenannt)
@@ -1070,6 +1099,7 @@ function updateDataDirHint() {
 
 $('#btn-settings').addEventListener('click', () => {
   timesheet.loadName();
+  refreshVaultStatus();
   $('#settings-dialog').showModal();
 });
 document.querySelectorAll('#theme-switch button').forEach((b) =>
@@ -1086,6 +1116,7 @@ $('#btn-choose-dir').addEventListener('click', async () => {
   state.settings.dataDir = dir;
   updateDataDirHint();
   closeEditor();
+  await refreshVaultStatus();
   state.lastOpen = { notes: null, snippets: null };
   rememberLastOpen();
   state.selectedFolder = { notes: '', snippets: '' };
@@ -1100,6 +1131,276 @@ $('#btn-choose-dir').addEventListener('click', async () => {
 $('#btn-open-dir').addEventListener('click', () => api.openDataDir());
 
 // ---------------------------------------------------------------------------
+// Geschützte Notizen (Tresor). Der Schlüssel liegt nur im Hauptprozess.
+// ---------------------------------------------------------------------------
+const vaultState = { exists: false, unlocked: false };
+
+async function refreshVaultStatus() {
+  try {
+    Object.assign(vaultState, await api.vault.status());
+  } catch {
+    /* egal */
+  }
+  $('#btn-lock').hidden = !vaultState.unlocked;
+  $('#vault-status').textContent = !vaultState.exists
+    ? 'Noch nicht eingerichtet. Das Passwort legst du fest, wenn du die erste Notiz schützt. Es gilt auf allen Rechnern (wird über OneDrive mit abgeglichen).'
+    : vaultState.unlocked
+      ? 'Entsperrt – geschützte Notizen sind gerade lesbar.'
+      : 'Gesperrt.';
+  $('#btn-vault-setup').hidden = vaultState.exists;
+  $('#btn-vault-change').hidden = !vaultState.exists;
+  $('#vault-autolock').value = String(store.get('autoLockMinutes', 10));
+  updateProtectButton();
+}
+
+function updateProtectButton() {
+  const b = $('#note-protect');
+  const a = state.active;
+  const on = !!(a && a.protected);
+  b.classList.toggle('on', on);
+  b.innerHTML = on ? `${icon('lock', 13)}<span>Geschützt · Sperren</span>` : `${icon('unlock', 13)}<span>Schützen</span>`;
+  b.title = on ? 'Verschlüsselt gespeichert. Klicken, um geschützte Notizen jetzt zu sperren.' : 'Notiz mit Passwort schützen (verschlüsseln)';
+}
+
+/** Passwort-Dialog: mode = 'setup' | 'unlock' | 'change'. Ergebnis: true bei Erfolg. */
+function vaultDialog(mode) {
+  const dlg = $('#vault-dialog');
+  const err = $('#vault-error');
+  const old = $('#vault-old');
+  const pw = $('#vault-pw');
+  const pw2 = $('#vault-pw2');
+  const ok = $('#vault-ok');
+  const texts = {
+    setup: [
+      'Passwort für geschützte Notizen',
+      'Mit diesem Passwort werden alle geschützten Notizen verschlüsselt – auf allen deinen Rechnern dasselbe. ' +
+        'Wenn du es vergisst, lassen sich die Notizen nicht wiederherstellen. Speichere es am besten zusätzlich in einem Passwort-Manager.',
+      'Festlegen',
+    ],
+    unlock: ['Geschützte Notizen entsperren', '', 'Entsperren'],
+    change: ['Passwort ändern', 'Die Notizen bleiben dabei erhalten. Das neue Passwort gilt danach auf allen Rechnern.', 'Ändern'],
+  }[mode];
+  $('#vault-title').textContent = texts[0];
+  $('#vault-text').textContent = texts[1];
+  $('#vault-text').hidden = !texts[1];
+  ok.textContent = texts[2];
+  $('#vault-old-field').hidden = mode !== 'change';
+  $('#vault-pw2-field').hidden = mode === 'unlock';
+  $('#vault-pw-label').textContent = mode === 'change' ? 'Neues Passwort' : 'Passwort';
+  for (const i of [old, pw, pw2]) i.value = '';
+  err.hidden = true;
+  dlg.showModal();
+  (mode === 'change' ? old : pw).focus();
+
+  return new Promise((resolve) => {
+    const fail = (msg) => {
+      err.textContent = msg;
+      err.hidden = false;
+      dlg.querySelector('form').classList.remove('shake');
+      void dlg.offsetWidth;
+      dlg.querySelector('form').classList.add('shake');
+    };
+    const onSubmit = async (e) => {
+      e.preventDefault();
+      if (ok.disabled) return;
+      if (mode !== 'unlock') {
+        if (pw.value.length < 8) return fail('Das Passwort muss mindestens 8 Zeichen haben.');
+        if (pw.value !== pw2.value) return fail('Die beiden Passwörter stimmen nicht überein.');
+      }
+      ok.disabled = true;
+      try {
+        if (mode === 'setup') await api.vault.setup(pw.value);
+        else if (mode === 'change') await api.vault.changePassword(old.value, pw.value);
+        else if (!(await api.vault.unlock(pw.value))) {
+          pw.select();
+          return fail('Falsches Passwort.');
+        }
+        finish(true);
+      } catch (ex) {
+        fail(ex.message);
+      } finally {
+        ok.disabled = false;
+      }
+    };
+    const onCancel = () => finish(false);
+    const finish = (result) => {
+      dlg.querySelector('form').removeEventListener('submit', onSubmit);
+      $('#vault-cancel').removeEventListener('click', onCancel);
+      dlg.removeEventListener('cancel', onCancel);
+      for (const i of [old, pw, pw2]) i.value = '';
+      if (dlg.open) dlg.close();
+      resolve(result);
+    };
+    dlg.querySelector('form').addEventListener('submit', onSubmit);
+    $('#vault-cancel').addEventListener('click', onCancel);
+    dlg.addEventListener('cancel', onCancel);
+  });
+}
+
+/** Stellt sicher, dass der Tresor entsperrt ist (legt ihn beim ersten Mal an). */
+async function ensureUnlocked() {
+  await refreshVaultStatus();
+  if (vaultState.unlocked) return true;
+  const ok = await vaultDialog(vaultState.exists ? 'unlock' : 'setup');
+  if (ok) await afterUnlock();
+  return ok;
+}
+
+async function afterUnlock() {
+  lastActivity = Date.now();
+  await refreshVaultStatus();
+  await refreshTree('notes');
+  const a = state.active;
+  if (a && a.locked) await openItem(a.section, a.path);
+}
+
+function showLockedView(doc) {
+  $('#note-view').hidden = true;
+  $('#snippet-view').hidden = true;
+  $('#empty-state').hidden = true;
+  $('#locked-view').hidden = false;
+  $('#locked-view .empty-icon').innerHTML = icon('lock', 40);
+  noteEditor.setContent('');
+  $('#note-title').value = '';
+  const form = $('#unlock-form');
+  const text = $('#locked-text');
+  $('#unlock-error').hidden = true;
+  if (!vaultState.exists) {
+    form.hidden = true;
+    text.textContent =
+      'Diese Notiz ist verschlüsselt, aber die Tresor-Datei (tresor.json) fehlt in diesem Datenordner noch. Warte, bis OneDrive alles synchronisiert hat.';
+  } else if (doc.unreadable) {
+    form.hidden = true;
+    text.textContent = 'Diese Notiz wurde mit einem anderen Tresor verschlüsselt und lässt sich mit deinem Passwort nicht öffnen.';
+  } else {
+    form.hidden = false;
+    text.textContent = 'Gib dein Passwort ein, um geschützte Notizen zu öffnen.';
+    setTimeout(() => $('#unlock-password').focus(), 0);
+  }
+}
+
+$('#unlock-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const input = $('#unlock-password');
+  const err = $('#unlock-error');
+  if (!input.value) return input.focus();
+  const ok = await api.vault.unlock(input.value).catch((ex) => {
+    err.textContent = ex.message;
+    return null;
+  });
+  if (ok) {
+    input.value = '';
+    await afterUnlock();
+    return;
+  }
+  if (ok === false) err.textContent = 'Falsches Passwort.';
+  err.hidden = false;
+  input.select();
+  const form = $('#unlock-form');
+  form.classList.remove('shake');
+  void form.offsetWidth;
+  form.classList.add('shake');
+});
+
+/** Sperrt den Tresor: speichert vorher, entfernt Klartext aus der Anzeige. */
+async function lockVault(message = '') {
+  if (!vaultState.unlocked) return;
+  await saveNow();
+  await api.vault.lock();
+  await refreshVaultStatus();
+  const a = state.active;
+  if (a && a.protected) {
+    a.locked = true;
+    state.dirty = false;
+    showLockedView({});
+  }
+  await refreshTree('notes');
+  if (message) toast(message);
+}
+
+async function protectItem(path) {
+  const node = findNode(state.trees.notes, path);
+  if (!node || node.protected) return;
+  if (!(await ensureUnlocked())) return;
+  const ok = await confirmDialog({
+    title: `„${node.title}“ schützen?`,
+    text:
+      'Die Notiz wird verschlüsselt gespeichert; die bisherige lesbare Datei wird endgültig gelöscht (nicht in den Papierkorb). ' +
+      'Hinweis: OneDrive kann ältere Versionen noch eine Zeit lang im Online-Papierkorb bzw. Versionsverlauf aufheben – ' +
+      'für sehr vertrauliche Inhalte am besten gleich „Neue geschützte Notiz“ verwenden.',
+    okLabel: 'Schützen',
+  });
+  if (!ok) return;
+  await saveNow();
+  try {
+    const res = await api.protect(path);
+    const wasActive = state.active && state.active.section === 'notes' && state.active.path === path;
+    afterPathChange(path, res.path);
+    await refreshTree('notes');
+    if (wasActive) await openItem('notes', res.path, { keepScroll: true });
+    toast('Die Notiz ist jetzt geschützt', 'ok');
+  } catch (err) {
+    toast('Schützen fehlgeschlagen: ' + err.message, 'error');
+  }
+}
+
+async function unprotectItem(path) {
+  if (!(await ensureUnlocked())) return;
+  const node = findNode(state.trees.notes, path);
+  const ok = await confirmDialog({
+    title: `Schutz für „${node ? node.title : 'Notiz'}“ aufheben?`,
+    text: 'Die Notiz wird wieder als normale, lesbare Datei gespeichert.',
+    okLabel: 'Schutz aufheben',
+  });
+  if (!ok) return;
+  await saveNow();
+  try {
+    const res = await api.unprotect(path);
+    const wasActive = state.active && state.active.section === 'notes' && state.active.path === path;
+    afterPathChange(path, res.path);
+    await refreshTree('notes');
+    if (wasActive) await openItem('notes', res.path, { keepScroll: true });
+    toast('Schutz aufgehoben');
+  } catch (err) {
+    toast('Fehlgeschlagen: ' + err.message, 'error');
+  }
+}
+
+$('#note-protect').addEventListener('click', () => {
+  const a = state.active;
+  if (!a) return;
+  if (a.protected) lockVault('Geschützte Notizen gesperrt');
+  else protectItem(a.path);
+});
+$('#btn-lock').addEventListener('click', () => lockVault('Geschützte Notizen gesperrt'));
+$('#btn-vault-setup').addEventListener('click', async () => {
+  if (await vaultDialog('setup')) {
+    await afterUnlock();
+    toast('Passwort festgelegt', 'ok');
+  }
+});
+$('#btn-vault-change').addEventListener('click', async () => {
+  if (await vaultDialog('change')) {
+    await afterUnlock();
+    toast('Passwort geändert', 'ok');
+  }
+});
+$('#vault-autolock').addEventListener('change', (e) => store.set('autoLockMinutes', Number(e.target.value)));
+
+// Automatisch sperren: nach Inaktivität und wenn Windows gesperrt wird
+let lastActivity = Date.now();
+for (const ev of ['mousedown', 'keydown', 'wheel', 'mousemove']) {
+  window.addEventListener(ev, () => (lastActivity = Date.now()), { passive: true, capture: true });
+}
+setInterval(() => {
+  const min = store.get('autoLockMinutes', 10);
+  if (vaultState.unlocked && min > 0 && Date.now() - lastActivity > min * 60000) {
+    lockVault('Geschützte Notizen wurden automatisch gesperrt');
+  }
+}, 20000);
+api.vault.onAutoLock(() => lockVault('Geschützte Notizen wurden gesperrt'));
+
+// ---------------------------------------------------------------------------
 // Start
 // ---------------------------------------------------------------------------
 async function init() {
@@ -1107,6 +1408,7 @@ async function init() {
   state.settings = await api.getSettings();
   applyTheme(state.settings.theme);
   updateDataDirHint();
+  await refreshVaultStatus();
   const section = ['notes', 'snippets', 'timesheet'].includes(state.section) ? state.section : 'notes';
   state.section = ''; // damit switchSection greift
   await Promise.all([refreshTree('notes'), refreshTree('snippets')]);
@@ -1124,4 +1426,4 @@ init().catch((err) => {
 });
 
 // Für Tests/Debugging
-window.__ns = { state, openItem, createItem, createFolder, switchSection, noteEditor, codeEditor, saveNow, timesheet };
+window.__ns = { state, openItem, createItem, createFolder, switchSection, noteEditor, codeEditor, saveNow, timesheet, lockVault, protectItem, unprotectItem, vaultState };
