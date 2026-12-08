@@ -41,6 +41,12 @@
         </button>
       </div>
 
+      <div id="sync-warning" class="sync-warning" role="alert" hidden>
+        <span class="ico" data-icon="alert"></span>
+        <span id="sync-warning-text"></span>
+        <button type="button" id="sync-warning-details" class="link-btn">Details</button>
+      </div>
+
       <div id="tree" tabindex="0"></div>
 
       <div class="sidebar-footer">
@@ -206,6 +212,18 @@
       <div class="dialog-actions">
         <button type="button" id="vault-cancel" class="btn ghost">Abbrechen</button>
         <button type="submit" id="vault-ok" class="btn primary">OK</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- OneDrive-Probleme -->
+  <dialog id="sync-dialog" class="dialog wide">
+    <form method="dialog">
+      <h3>Synchronisation mit OneDrive</h3>
+      <div id="sync-dialog-body"></div>
+      <div class="dialog-actions">
+        <button type="button" id="sync-recheck" class="btn ghost">Erneut prüfen</button>
+        <button value="ok" class="btn primary">Schließen</button>
       </div>
     </form>
   </dialog>

@@ -1603,3 +1603,91 @@ input[type='date']::-webkit-calendar-picker-indicator {
 #backup-info.error-text {
   margin-top: 6px !important;
 }
+
+/* OneDrive-Warnung */
+.sync-warning {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 10px 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent);
+}
+.sync-warning.severe {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+}
+.sync-warning .ico {
+  flex: none;
+  display: flex;
+}
+#sync-warning-text {
+  flex: 1;
+}
+.link-btn {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+  font-size: 12.5px;
+  padding: 0;
+  flex: none;
+}
+#sync-hint.warn {
+  cursor: pointer;
+}
+.badge.conflict {
+  background: color-mix(in srgb, var(--warn) 18%, transparent);
+  color: var(--warn);
+  opacity: 1;
+}
+.sync-problem {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  color: var(--text);
+  margin: 4px 0 6px;
+}
+.sync-problem svg {
+  flex: none;
+  color: var(--warn);
+  margin-top: 2px;
+}
+.ok-text {
+  color: var(--ok);
+}
+.conflict-list {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  margin: 8px 0;
+}
+.conflict-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+.conflict-row:last-child {
+  border-bottom: 0;
+}
+.conflict-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.btn.small {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12.5px;
+}

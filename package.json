@@ -1,14 +1,14 @@
 {
   "name": "notesnippets",
   "productName": "noteSnippets",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Notizen und Code-Snippets für die Arbeit – gespeichert als Dateien im OneDrive-Ordner.",
   "main": "src/main/main.js",
   "private": true,
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder --win",
-    "test": "node test/store.test.js && node test/timesheet.test.js && node test/vault.test.js && node test/backup.test.js"
+    "test": "node test/store.test.js && node test/timesheet.test.js && node test/vault.test.js && node test/backup.test.js && node test/onedrive.test.js"
   },
   "build": {
     "appId": "local.notesnippets.app",

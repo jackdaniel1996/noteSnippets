@@ -1,4 +1,4 @@
-import { icon, hydrateIcons } from './icons.js';
+﻿import { icon, hydrateIcons } from './icons.js';
 import { NoteEditor } from './note-editor.js';
 import { CodeEditor, LANGUAGES, languageLabel } from './code-editor.js';
 import { TimesheetView } from './timesheet.js';
@@ -355,6 +355,7 @@ function itemRow(n, pad, active, extra = '') {
         <span class="label">${esc(n.title)}</span>
         ${extra}
       </span>
+      ${n.conflict ? `<span class="badge conflict" title="OneDrive-Konfliktkopie: Diese Datei wurde auf zwei Rechnern unterschiedlich geändert. Inhalte vergleichen, Fehlendes übernehmen, dann die Kopie löschen.">Konflikt</span>` : ''}
       ${isSnippet && n.language && n.language !== 'auto' ? `<span class="badge">${esc(shortLang(n.language))}</span>` : ''}
       ${isSnippet ? `<button class="row-action" data-action="copy" title="Code kopieren">${icon('copy', 14)}</button>` : ''}
     </div>`;
@@ -1019,6 +1020,7 @@ async function onExternalChange() {
   clearTimeout(externalTimer);
   externalTimer = setTimeout(async () => {
     await Promise.all([refreshTree('notes'), refreshTree('snippets'), refreshVaultStatus()]);
+    checkOneDrive();
     if (isTimesheet()) await timesheet.onExternalChange().catch(() => {});
     const a = state.active;
     if (!a || a.locked || state.dirty || state.saving || Date.now() - state.lastSaveAt < 2000) return;
@@ -1091,11 +1093,122 @@ function updateDataDirHint() {
   const dir = state.settings.dataDir;
   $('#data-dir').textContent = dir;
   const hint = $('#sync-hint');
-  const inOneDrive = /onedrive/i.test(dir);
-  hint.innerHTML = inOneDrive ? `☁ OneDrive` : 'Lokal';
-  hint.title = (inOneDrive ? 'Wird über OneDrive synchronisiert:\n' : 'Nicht im OneDrive – keine Synchronisation:\n') + dir;
-  hint.classList.toggle('warn', !inOneDrive);
+  const od = state.onedrive;
+  const inOneDrive = od ? od.inOneDrive : /onedrive/i.test(dir);
+  const problem = od && od.problems.some((p) => p.kind !== 'conflicts');
+  hint.innerHTML = !inOneDrive ? 'Lokal' : problem ? '⚠ OneDrive' : '☁ OneDrive';
+  hint.title = !inOneDrive
+    ? 'Nicht im OneDrive – keine Synchronisation:\n' + dir
+    : problem
+      ? 'OneDrive synchronisiert gerade nicht – Klicken für Details\n' + dir
+      : 'Wird über OneDrive synchronisiert:\n' + dir;
+  hint.classList.toggle('warn', !inOneDrive || !!problem);
 }
+
+// ---------------------------------------------------------------------------
+// OneDrive-Zustand: Warnung, wenn nicht angemeldet/gestartet oder bei Konfliktkopien
+// ---------------------------------------------------------------------------
+let oneDriveChecking = null;
+let oneDriveLastCheck = 0;
+function checkOneDrive(force = false) {
+  if (oneDriveChecking) return oneDriveChecking;
+  if (!force && Date.now() - oneDriveLastCheck < 20000) return Promise.resolve(state.onedrive);
+  oneDriveChecking = api.onedrive
+    .status()
+    .then((s) => {
+      state.onedrive = s;
+      oneDriveLastCheck = Date.now();
+      renderSyncWarning();
+      updateDataDirHint();
+      return s;
+    })
+    .catch(() => null)
+    .finally(() => {
+      oneDriveChecking = null;
+    });
+  return oneDriveChecking;
+}
+
+function renderSyncWarning() {
+  const s = state.onedrive;
+  const box = $('#sync-warning');
+  if (!s || !s.problems.length) {
+    box.hidden = true;
+    if ($('#sync-dialog').open) renderSyncDialog();
+    return;
+  }
+  const kinds = s.problems.map((p) => p.kind);
+  let text;
+  if (kinds.includes('signedOut')) text = 'OneDrive ist nicht angemeldet – keine Synchronisation.';
+  else if (kinds.includes('notRunning')) text = 'OneDrive läuft nicht – keine Synchronisation.';
+  else text = s.conflicts.length === 1 ? 'Eine OneDrive-Konfliktkopie gefunden.' : `${s.conflicts.length} OneDrive-Konfliktkopien gefunden.`;
+  $('#sync-warning-text').textContent = text;
+  box.classList.toggle('severe', kinds.includes('signedOut') || kinds.includes('notRunning'));
+  box.hidden = false;
+  if ($('#sync-dialog').open) renderSyncDialog();
+}
+
+function conflictTarget(rel) {
+  const [top, ...rest] = rel.split('/');
+  const section = top === 'Notizen' ? 'notes' : top === 'Snippets' ? 'snippets' : null;
+  return section ? { section, path: rest.join('/') } : null;
+}
+
+function renderSyncDialog() {
+  const s = state.onedrive;
+  const body = $('#sync-dialog-body');
+  if (!s || !s.problems.length) {
+    body.innerHTML = `<p class="ok-text">Alles in Ordnung: OneDrive läuft, ist angemeldet und es gibt keine Konfliktkopien.</p>`;
+    return;
+  }
+  const parts = [];
+  for (const p of s.problems.filter((x) => x.kind !== 'conflicts')) {
+    parts.push(`<p class="sync-problem">${icon('alert', 16)}<span>${esc(p.text)}</span></p>`);
+  }
+  if (s.problems.some((p) => p.kind !== 'conflicts')) {
+    parts.push(`<p class="muted small">So behebst du es: OneDrive über das Startmenü öffnen und dich anmelden. Danach gleicht OneDrive die Änderungen von selbst ab.
+      Bis dahin geht nichts verloren – die App speichert lokal und legt zusätzlich lokale Sicherungen an (Einstellungen → Lokale Sicherung).
+      Bearbeite in der Zwischenzeit möglichst nicht dieselben Notizen auf einem anderen Rechner, sonst entstehen Konfliktkopien.</p>`);
+  }
+  if (s.conflicts.length) {
+    const c = s.problems.find((p) => p.kind === 'conflicts');
+    parts.push(`<p class="sync-problem">${icon('alert', 16)}<span>${esc(c.text)}</span></p>
+      <p class="muted small">OneDrive hängt dabei den Rechnernamen an den Dateinamen. Vergleiche die Kopie mit dem Original, übernimm, was fehlt, und lösche danach die Kopie.
+      Konfliktkopien von Stundenzetteln zeigt die App nicht an – deren Einträge bitte von Hand übernehmen.</p>
+      <div class="conflict-list">${s.conflicts
+        .map((rel) => {
+          const t = conflictTarget(rel);
+          return `<div class="conflict-row"><span class="conflict-path">${esc(rel.replace(/\//g, ' › '))}</span>
+            ${t ? `<button type="button" class="btn small" data-open="${esc(rel)}">Öffnen</button>` : ''}
+            <button type="button" class="btn ghost small" data-reveal="${esc(rel)}">Im Explorer zeigen</button></div>`;
+        })
+        .join('')}</div>`);
+  }
+  body.innerHTML = parts.join('');
+}
+
+function showSyncDialog() {
+  renderSyncDialog();
+  $('#sync-dialog').showModal();
+}
+$('#sync-warning-details').addEventListener('click', showSyncDialog);
+$('#sync-hint').addEventListener('click', () => {
+  if (state.onedrive && state.onedrive.inOneDrive) showSyncDialog();
+});
+$('#sync-recheck').addEventListener('click', () => checkOneDrive(true));
+$('#sync-dialog-body').addEventListener('click', async (e) => {
+  const open = e.target.closest('[data-open]');
+  const reveal = e.target.closest('[data-reveal]');
+  if (reveal) api.onedrive.reveal(reveal.dataset.reveal);
+  if (open) {
+    const t = conflictTarget(open.dataset.open);
+    $('#sync-dialog').close();
+    if (state.section !== t.section) await switchSection(t.section);
+    await openItem(t.section, t.path);
+  }
+});
+// Regelmäßig prüfen (OneDrive kann sich jederzeit abmelden oder beendet werden)
+setInterval(() => checkOneDrive(true), 2 * 60 * 1000);
 
 $('#btn-settings').addEventListener('click', () => {
   timesheet.loadName();
@@ -1118,6 +1231,7 @@ $('#btn-choose-dir').addEventListener('click', async () => {
   updateDataDirHint();
   closeEditor();
   await refreshVaultStatus();
+  checkOneDrive(true);
   state.lastOpen = { notes: null, snippets: null };
   rememberLastOpen();
   state.selectedFolder = { notes: '', snippets: '' };
@@ -1518,6 +1632,7 @@ async function init() {
   applyTheme(state.settings.theme);
   updateDataDirHint();
   await refreshVaultStatus();
+  checkOneDrive(true);
   const section = ['notes', 'snippets', 'timesheet'].includes(state.section) ? state.section : 'notes';
   state.section = ''; // damit switchSection greift
   await Promise.all([refreshTree('notes'), refreshTree('snippets')]);

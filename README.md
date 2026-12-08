@@ -12,6 +12,7 @@ Desktop-App (Electron) für Arbeitsnotizen und Code-Snippets, im Darkmode und mi
 - **Stundenzettel** (Reiter „Stunden“): Einträge pro Tag erfassen (Stunden als `1:30`, `1,5`, `90m` oder `2h15`), Monatsübersicht mit Summen, Export als **ODS** (gleiches Format wie die bisherigen Tabellen, plus Summenzeile) und **PDF**, Import bisheriger `.ods`-Stundenzettel
 - **Geschützte Notizen**: Notizen mit einem Master-Passwort verschlüsseln (AES-256-GCM, Schlüssel per scrypt aus dem Passwort). Rechtsklick → „Mit Passwort schützen…“ oder „Neue geschützte Notiz“. Titel und Inhalt liegen nur verschlüsselt im OneDrive, der Dateiname ist neutral (`geschuetzt-….nsenc`). Sperrt automatisch nach Inaktivität (einstellbar) und beim Sperren des Rechners. **Passwort vergessen = Inhalte verloren.**
 - **Lokale Sicherung**: Notizen, Snippets, Stundenzettel und `tresor.json` werden als ZIP auf dem jeweiligen Rechner gesichert (Standard: `%APPDATA%\noteSnippets\Sicherungen`, also außerhalb des OneDrive) – beim Start, stündlich und beim Beenden, nur bei Änderungen. Aufbewahrung: alles der letzten 48 Stunden, dann eine pro Tag (60 Tage), danach eine pro Monat. Wiederherstellen unter Einstellungen → „Lokale Sicherung“ (vorher wird der aktuelle Stand gesichert). Die ZIP-Dateien lassen sich auch direkt im Explorer öffnen.
+- **OneDrive-Warnung**: Die App prüft regelmäßig, ob OneDrive läuft und angemeldet ist, und zeigt oben in der Seitenleiste eine Warnung, wenn nicht synchronisiert wird. OneDrive-Konfliktkopien (z. B. `Notiz-DESKTOP-XXXX.html`) werden im Baum mit „Konflikt“ markiert und unter „Details“ aufgelistet.
 - **Wochenbericht**: Umschalter „Monat / Woche“ im Reiter „Stunden“. Die Woche läuft standardmäßig von Mittwoch bis Dienstag (einstellbar unter Einstellungen → „Woche beginnt am“); am Meeting-Tag selbst wird die gerade abgeschlossene Woche angezeigt. Export als PDF oder „Als Text kopieren“ für Mail/Meeting
 - Automatisches Speichern, Rechtschreibprüfung (Deutsch/Englisch), Dunkel/Hell/System-Design
 
@@ -62,6 +63,7 @@ Hinweis: npm blockiert Installationsskripte, bis sie freigegeben sind. `electron
 | `src/main/main.js` | Hauptprozess: Fenster, IPC, Ordnerüberwachung |
 | `src/main/store.js` | Lesen/Schreiben der Notiz- und Snippet-Dateien |
 | `src/main/backup.js` | Lokale Sicherungen (ZIP), Aufbewahrung, Wiederherstellen |
+| `src/main/onedrive.js` | Prüfung: OneDrive läuft/angemeldet, Konfliktkopien |
 | `src/main/vault.js` | Tresor für geschützte Notizen (Verschlüsselung, Master-Passwort) |
 | `src/main/settings.js` | Rechnerspezifische Einstellungen |
 | `src/preload.js` | Sichere Brücke zwischen Oberfläche und Hauptprozess |

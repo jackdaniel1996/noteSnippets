@@ -16,6 +16,7 @@ const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
 const crypto = require('crypto');
+const { isConflictName } = require('./onedrive');
 
 const SECTIONS = {
   notes: { dir: 'Notizen', ext: '.html' },
@@ -231,6 +232,7 @@ class Store {
             const [raw, stat] = await Promise.all([fsp.readFile(full, 'utf8'), fsp.stat(full)]);
             const base = e.name.slice(0, -ext.length);
             const item = { type: 'item', path: this.rel(section, full), updated: stat.mtimeMs };
+            if (isConflictName(e.name)) item.conflict = true;
             if (section === 'notes') {
               const n = parseNote(raw, base);
               item.title = n.title;

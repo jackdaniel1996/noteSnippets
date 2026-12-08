@@ -6,6 +6,7 @@ const settings = require('./settings');
 const { Store } = require('./store');
 const { Vault } = require('./vault');
 const { Backups } = require('./backup');
+const { checkStatus: checkOneDrive } = require('./onedrive');
 const welcome = require('./welcome');
 const { Timesheets, monthName, rangeLabel } = require('./timesheet');
 const { printPdf } = require('./pdf');
@@ -254,6 +255,14 @@ function registerIpc() {
     return dataDir;
   });
   handle('settings:openDataDir', () => shell.openPath(store.dataDir));
+
+  // OneDrive-Zustand (läuft, angemeldet, Konfliktkopien)
+  handle('onedrive:status', () => checkOneDrive(store.dataDir));
+  handle('onedrive:reveal', (rel) => {
+    const p = path.resolve(store.dataDir, ...String(rel).split('/'));
+    if (!p.startsWith(path.resolve(store.dataDir) + path.sep)) throw new Error('Ungültiger Pfad');
+    shell.showItemInFolder(p);
+  });
 
   // Lokale Sicherungen
   handle('backup:status', async () => ({

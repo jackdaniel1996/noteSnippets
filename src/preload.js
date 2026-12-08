@@ -50,6 +50,11 @@ contextBridge.exposeInMainWorld('api', {
     import: () => call('ts:import'),
   },
 
+  onedrive: {
+    status: () => call('onedrive:status'),
+    reveal: (rel) => call('onedrive:reveal', rel),
+  },
+
   backup: {
     status: () => call('backup:status'),
     now: () => call('backup:now'),
