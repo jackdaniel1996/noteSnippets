@@ -50,6 +50,15 @@ contextBridge.exposeInMainWorld('api', {
     import: () => call('ts:import'),
   },
 
+  backup: {
+    status: () => call('backup:status'),
+    now: () => call('backup:now'),
+    restore: (name) => call('backup:restore', name),
+    openDir: () => call('backup:openDir'),
+    chooseDir: () => call('backup:chooseDir'),
+    onDone: (fn) => ipcRenderer.on('backup:done', (_e, res) => fn(res)),
+  },
+
   copy: (text) => call('clipboard:write', text),
   openExternal: (url) => call('shell:openExternal', url),
 

@@ -1118,6 +1118,7 @@ svg.i {
 }
 .btn-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 .shortcuts {
@@ -1560,4 +1561,45 @@ input[type='date']::-webkit-calendar-picker-indicator {
 }
 .setting-row .field.inline {
   margin-left: auto;
+}
+
+/* Lokale Sicherungen */
+.backup-list {
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  margin: 12px 0 4px;
+}
+.backup-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  gap: 12px;
+  align-items: center;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+  font-size: 13px;
+}
+.backup-row:last-child {
+  border-bottom: 0;
+}
+.backup-row:hover {
+  background: var(--bg-hover, rgba(127, 127, 127, 0.08));
+}
+.backup-row:has(input:checked) {
+  background: var(--accent-soft, rgba(80, 140, 255, 0.14));
+}
+.backup-reason {
+  display: block;
+  color: var(--text-faint);
+  font-size: 12px;
+}
+.backup-ago,
+.backup-size {
+  color: var(--text-faint);
+  font-size: 12px;
+}
+#backup-info.error-text {
+  margin-top: 6px !important;
 }

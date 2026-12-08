@@ -5,6 +5,7 @@ const path = require('path');
 const settings = require('./settings');
 const { Store } = require('./store');
 const { Vault } = require('./vault');
+const { Backups } = require('./backup');
 const welcome = require('./welcome');
 const { Timesheets, monthName, rangeLabel } = require('./timesheet');
 const { printPdf } = require('./pdf');
@@ -12,6 +13,9 @@ const { printPdf } = require('./pdf');
 let win = null;
 let store = null;
 let vault = null;
+let backups = null;
+let backupTimer = null;
+let backupError = null;
 let timesheets = null;
 let lastExport = null;
 let watcher = null;
@@ -48,7 +52,38 @@ async function openStore(dataDir) {
   if (isNew) await welcome.seed(store);
   timesheets = new Timesheets(dataDir);
   await timesheets.ensure();
+  backups = new Backups({ dataDir, backupDir: backupDir() });
   startWatcher();
+}
+
+// ---------------------------------------------------------------------------
+// Lokale Sicherungen (Schutz, falls OneDrive nicht synchronisiert)
+// ---------------------------------------------------------------------------
+const BACKUP_INTERVAL = 60 * 60 * 1000;
+
+function backupDir() {
+  return settings.get().backupDir || path.join(app.getPath('userData'), 'Sicherungen');
+}
+
+async function runBackup(reason, force = false) {
+  if (!backups) return { skipped: 'Nicht bereit' };
+  try {
+    const res = await backups.create({ reason, force });
+    backupError = null;
+    if (res.name && win && !win.isDestroyed()) win.webContents.send('backup:done', res);
+    return res;
+  } catch (err) {
+    backupError = err.message;
+    console.error('Sicherung fehlgeschlagen:', err);
+    return { error: err.message };
+  }
+}
+
+function startBackupSchedule() {
+  clearInterval(backupTimer);
+  // Kurz nach dem Start (damit der Start nicht gebremst wird), danach stündlich
+  setTimeout(() => runBackup('Start'), 15000);
+  backupTimer = setInterval(() => runBackup('Automatisch'), BACKUP_INTERVAL);
 }
 
 /** Speichern-Dialog für Exporte; merkt sich den zuletzt verwendeten Ordner (pro Rechner). */
@@ -179,7 +214,7 @@ function createWindow() {
     setTimeout(() => {
       allowClose = true;
       if (win && !win.isDestroyed()) win.close();
-    }, 3000);
+    }, 9000);
   });
   win.on('closed', () => {
     win = null;
@@ -219,6 +254,35 @@ function registerIpc() {
     return dataDir;
   });
   handle('settings:openDataDir', () => shell.openPath(store.dataDir));
+
+  // Lokale Sicherungen
+  handle('backup:status', async () => ({
+    dir: backupDir(),
+    defaultDir: path.join(app.getPath('userData'), 'Sicherungen'),
+    list: (await backups.list()).map(({ name, created, size, reason, files }) => ({ name, created, size, reason, files })),
+    error: backupError,
+  }));
+  handle('backup:now', () => runBackup('Manuell'));
+  handle('backup:restore', (name) => backups.restore(name));
+  handle('backup:openDir', async () => {
+    await fs.promises.mkdir(backupDir(), { recursive: true });
+    return shell.openPath(backupDir());
+  });
+  handle('backup:chooseDir', async () => {
+    const res = await dialog.showOpenDialog(win, {
+      title: 'Ordner für lokale Sicherungen wählen',
+      defaultPath: backupDir(),
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    if (res.canceled || !res.filePaths[0]) return null;
+    const dir = res.filePaths[0];
+    const inData = path.resolve(dir).toLowerCase().startsWith(path.resolve(store.dataDir).toLowerCase());
+    if (inData) throw new Error('Der Sicherungsordner darf nicht im Datenordner liegen.');
+    settings.set({ backupDir: dir });
+    backups = new Backups({ dataDir: store.dataDir, backupDir: dir });
+    runBackup('Neuer Sicherungsordner');
+    return dir;
+  });
 
   handle('store:tree', (section) => store.tree(section));
   handle('store:read', (section, rel) => store.read(section, rel));
@@ -295,7 +359,10 @@ function registerIpc() {
   handle('clipboard:write', (text) => clipboard.writeText(String(text)));
   handle('shell:openExternal', (url) => openExternalSafe(url));
 
-  ipcMain.on('app:readyToClose', () => {
+  ipcMain.on('app:readyToClose', async () => {
+    // Vor dem Beenden noch sichern (nur bei Änderungen, höchstens 5 s)
+    if (win && !win.isDestroyed()) win.hide();
+    await Promise.race([runBackup('Beenden'), new Promise((r) => setTimeout(r, 5000))]);
     allowClose = true;
     if (win && !win.isDestroyed()) win.close();
   });
@@ -321,6 +388,7 @@ app.whenReady().then(async () => {
     await openStore(settings.get().dataDir);
   }
   createWindow();
+  startBackupSchedule();
 
   // Beim Sperren des Rechners oder Ruhezustand den Tresor sperren
   const autoLock = () => {

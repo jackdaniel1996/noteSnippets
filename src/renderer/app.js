@@ -1100,6 +1100,7 @@ function updateDataDirHint() {
 $('#btn-settings').addEventListener('click', () => {
   timesheet.loadName();
   refreshVaultStatus();
+  refreshBackupInfo();
   $('#settings-dialog').showModal();
 });
 document.querySelectorAll('#theme-switch button').forEach((b) =>
@@ -1399,6 +1400,114 @@ setInterval(() => {
   }
 }, 20000);
 api.vault.onAutoLock(() => lockVault('Geschützte Notizen wurden gesperrt'));
+
+// ---------------------------------------------------------------------------
+// Lokale Sicherungen
+// ---------------------------------------------------------------------------
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const fmtSize = (b) => (b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1).replace('.', ',')} MB`);
+function fmtAgo(iso) {
+  const min = Math.round((Date.now() - Date.parse(iso)) / 60000);
+  if (min < 1) return 'gerade eben';
+  if (min < 60) return `vor ${min} Min.`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `vor ${h} Std.`;
+  const d = Math.round(h / 24);
+  return d === 1 ? 'vor 1 Tag' : `vor ${d} Tagen`;
+}
+
+async function refreshBackupInfo() {
+  try {
+    const s = await api.backup.status();
+    $('#backup-dir').textContent = s.dir;
+    const last = s.list[0];
+    $('#backup-info').textContent = s.error
+      ? `Letzte Sicherung fehlgeschlagen: ${s.error}`
+      : last
+        ? `Letzte Sicherung: ${fmtDate(Date.parse(last.created))} (${fmtAgo(last.created)}) · ${plural(s.list.length, 'Sicherung', 'Sicherungen')} vorhanden`
+        : 'Noch keine Sicherung vorhanden.';
+    $('#backup-info').classList.toggle('error-text', !!s.error);
+    $('#btn-backup-restore').disabled = !s.list.length;
+    return s;
+  } catch (err) {
+    $('#backup-info').textContent = err.message;
+    return null;
+  }
+}
+
+$('#btn-backup-now').addEventListener('click', async () => {
+  const b = $('#btn-backup-now');
+  b.disabled = true;
+  try {
+    await saveNow();
+    await timesheet.flush();
+    const res = await api.backup.now();
+    if (res.error) toast('Sicherung fehlgeschlagen: ' + res.error, 'error');
+    else if (res.skipped) toast(res.skipped + ' Die letzte Sicherung ist aktuell.', 'ok');
+    else toast(`Gesichert: ${plural(res.files, 'Datei', 'Dateien')}${res.failed && res.failed.length ? `, ${res.failed.length} nicht lesbar` : ''}`, 'ok');
+  } finally {
+    b.disabled = false;
+    refreshBackupInfo();
+  }
+});
+$('#btn-backup-open').addEventListener('click', () => api.backup.openDir());
+$('#btn-backup-choose').addEventListener('click', async () => {
+  try {
+    const dir = await api.backup.chooseDir();
+    if (dir) toast('Sicherungsordner geändert', 'ok');
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+  setTimeout(refreshBackupInfo, 1500);
+});
+
+$('#btn-backup-restore').addEventListener('click', async () => {
+  const s = await refreshBackupInfo();
+  if (!s || !s.list.length) return;
+  $('#backup-list').innerHTML = s.list
+    .map(
+      (b, i) => `
+      <label class="backup-row">
+        <input type="radio" name="backup" value="${esc(b.name)}" ${i === 0 ? 'checked' : ''}>
+        <span class="backup-date">${esc(new Date(b.created).toLocaleString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }))}
+          <span class="backup-reason">${esc([b.reason, b.files ? plural(b.files, 'Datei', 'Dateien') : ''].filter(Boolean).join(' · '))}</span></span>
+        <span class="backup-ago">${esc(fmtAgo(b.created))}</span>
+        <span class="backup-size">${esc(fmtSize(b.size))}</span>
+      </label>`
+    )
+    .join('');
+  $('#backup-dialog').showModal();
+});
+$('#backup-cancel').addEventListener('click', () => $('#backup-dialog').close());
+$('#backup-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const sel = $('#backup-list input:checked');
+  if (!sel) return;
+  const ok = $('#backup-ok');
+  ok.disabled = true;
+  try {
+    await saveNow();
+    await timesheet.flush();
+    const res = await api.backup.restore(sel.value);
+    $('#backup-dialog').close();
+    toast(
+      res.written
+        ? `${plural(res.written, 'Datei', 'Dateien')} wiederhergestellt (${res.unchanged} schon aktuell). Der vorherige Stand wurde gesichert.`
+        : 'Alles war schon auf dem Stand der Sicherung.',
+      'ok'
+    );
+    state.lastSaveAt = 0;
+    onExternalChange();
+    refreshBackupInfo();
+  } catch (err) {
+    toast('Wiederherstellen fehlgeschlagen: ' + err.message, 'error');
+  } finally {
+    ok.disabled = false;
+  }
+});
+api.backup.onDone(() => {
+  if ($('#settings-dialog').open) refreshBackupInfo();
+});
 
 // ---------------------------------------------------------------------------
 // Start

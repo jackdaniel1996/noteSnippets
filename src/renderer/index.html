@@ -210,6 +210,22 @@
     </form>
   </dialog>
 
+  <!-- Sicherung wiederherstellen -->
+  <dialog id="backup-dialog" class="dialog wide">
+    <form id="backup-form">
+      <h3>Sicherung wiederherstellen</h3>
+      <p class="muted small">
+        Die Dateien aus der gewählten Sicherung werden in den Datenordner zurückgeschrieben. Notizen, die es damals noch nicht gab,
+        bleiben erhalten. Der aktuelle Stand wird vorher automatisch gesichert – du kannst also jederzeit zurück.
+      </p>
+      <div id="backup-list" class="backup-list"></div>
+      <div class="dialog-actions">
+        <button type="button" id="backup-cancel" class="btn ghost">Abbrechen</button>
+        <button type="submit" id="backup-ok" class="btn primary">Wiederherstellen</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Einstellungen -->
   <dialog id="settings-dialog" class="dialog wide">
     <form method="dialog">
@@ -235,6 +251,22 @@
         <div class="btn-row">
           <button type="button" id="btn-choose-dir" class="btn">Ordner wählen…</button>
           <button type="button" id="btn-open-dir" class="btn ghost">Im Explorer öffnen</button>
+        </div>
+      </div>
+
+      <div class="setting">
+        <div class="setting-label">Lokale Sicherung</div>
+        <p class="muted small">
+          Sichert alle Notizen, Snippets, Stundenzettel und geschützten Notizen (weiter verschlüsselt) als ZIP-Datei
+          auf diesem Rechner – außerhalb des OneDrive. Automatisch beim Start, stündlich und beim Beenden, aber nur, wenn sich etwas geändert hat.
+        </p>
+        <div class="path-box" id="backup-dir"></div>
+        <p id="backup-info" class="muted small"></p>
+        <div class="btn-row">
+          <button type="button" id="btn-backup-now" class="btn">Jetzt sichern</button>
+          <button type="button" id="btn-backup-restore" class="btn">Wiederherstellen…</button>
+          <button type="button" id="btn-backup-choose" class="btn ghost">Ordner wählen…</button>
+          <button type="button" id="btn-backup-open" class="btn ghost">Im Explorer öffnen</button>
         </div>
       </div>
 

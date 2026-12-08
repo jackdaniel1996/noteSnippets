@@ -83,8 +83,8 @@ function createZip(files) {
   return Buffer.concat([...locals, cd, end]);
 }
 
-/** Liest eine einzelne Datei aus einem ZIP-Archiv. Gibt null zurück, wenn sie fehlt. */
-function readZipEntry(buf, wanted) {
+/** Ruft fn(name, read) für jeden Eintrag auf; read() liefert den entpackten Inhalt. */
+function eachZipEntry(buf, fn) {
   let eocd = -1;
   for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) {
     if (buf.readUInt32LE(i) === 0x06054b50) {
@@ -104,16 +104,27 @@ function readZipEntry(buf, wanted) {
     const commentLen = buf.readUInt16LE(p + 32);
     const localOff = buf.readUInt32LE(p + 42);
     const name = buf.toString('utf8', p + 46, p + 46 + nameLen);
-    if (name === wanted) {
+    const read = () => {
       const ln = buf.readUInt16LE(localOff + 26);
       const le = buf.readUInt16LE(localOff + 28);
       const start = localOff + 30 + ln + le;
       const data = buf.subarray(start, start + csize);
       return method === 0 ? Buffer.from(data) : zlib.inflateRawSync(data);
-    }
+    };
+    if (fn(name, read) === false) return;
     p += 46 + nameLen + extraLen + commentLen;
   }
-  return null;
 }
 
-module.exports = { createZip, readZipEntry, crc32 };
+/** Liest eine einzelne Datei aus einem ZIP-Archiv. Gibt null zurück, wenn sie fehlt. */
+function readZipEntry(buf, wanted) {
+  let result = null;
+  eachZipEntry(buf, (name, read) => {
+    if (name !== wanted) return true;
+    result = read();
+    return false;
+  });
+  return result;
+}
+
+module.exports = { createZip, readZipEntry, eachZipEntry, crc32 };
